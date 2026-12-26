@@ -10,7 +10,6 @@ connection จึงทดสอบแค่ว่าเราเขียน SQ
 รัน:
     createdb nextlink_check
     psql -d nextlink_check -f migrations/init.sql
-    psql -d nextlink_check -f migrations/outbox.sql
     psql -d nextlink_check -f migrations/electives.sql
     NEXTLINK_DATABASE_URL=postgresql://postgres:<รหัส>@localhost:5432/nextlink_check \
     ELECTIVE_CHECK_WIPE=yes python tests/check_elective.py
@@ -18,22 +17,8 @@ connection จึงทดสอบแค่ว่าเราเขียน SQ
 
 import os
 import sys
-import types
 import pathlib
 from urllib.parse import urlsplit
-
-# neo4j ไม่ได้ติดตั้งในเครื่องที่รันสคริปต์นี้ - core.db import มันไว้ตอนโหลด
-# โมดูล แต่ทุกอย่างที่ทดสอบที่นี่ไม่แตะกราฟเลย
-if "neo4j" not in sys.modules:
-    fake = types.ModuleType("neo4j")
-    class _Driver:  # noqa: D401
-        pass
-    fake.GraphDatabase = types.SimpleNamespace(driver=lambda *a, **k: _Driver())
-    fake.Driver = _Driver
-    fake.exceptions = types.ModuleType("neo4j.exceptions")
-    fake.basic_auth = lambda *a, **k: None
-    sys.modules["neo4j"] = fake
-    sys.modules["neo4j.exceptions"] = fake.exceptions
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
@@ -61,10 +46,6 @@ if _host not in ("localhost", "127.0.0.1", "::1", "host.docker.internal"):
 if os.environ.get("ELECTIVE_CHECK_WIPE") != "yes":
     raise SystemExit("สคริปต์นี้ล้างข้อมูลทั้งฐาน ตั้ง ELECTIVE_CHECK_WIPE=yes ถ้าแน่ใจ")
 
-# กราฟถูกตัดออก: enqueue ยังเขียน graph_outbox จริง (นั่นคือสิ่งที่อยากเทส)
-# ส่วน flush ที่จะไปคุยกับ neo4j ไม่ต้องทำ
-svc._flush_people = lambda pending: None
-
 checks = 0
 
 
@@ -90,8 +71,8 @@ def reset():
         with conn.cursor() as cur:
             cur.execute("""
                 TRUNCATE elective_sessions, elective_availability, elective_checklists,
-                         elective_room_blocks, electives, elective_rooms, elective_terms,
-                         graph_outbox RESTART IDENTITY CASCADE;
+                         elective_room_blocks, electives, elective_rooms, elective_terms
+                RESTART IDENTITY CASCADE;
                 DELETE FROM employees;
                 DELETE FROM companies;
                 DELETE FROM users;
@@ -212,15 +193,13 @@ def _create_course():
         cur.execute("SELECT relevant, job_title, status, company_id FROM employees WHERE id = %s;",
                     (created.lecturer_id,))
         assert cur.fetchone() == ("elective", "lecturer", "pending", 1)
-        cur.execute("SELECT entity, entity_id, op FROM graph_outbox;")
-        assert cur.fetchall() == [("employee", created.lecturer_id, "upsert")]
         # เช็กลิสต์เกิดพร้อมวิชาเสมอ
         cur.execute("SELECT count(*) FROM elective_checklists WHERE elective_id = %s;",
                     (created.id,))
         assert cur.fetchone()[0] == 1
 
 
-check("อาจารย์ที่ยังไม่มีในบริษัทถูกสร้างเป็นแถวใหม่ + เข้าคิวกราฟ + มีเช็กลิสต์ทันที", _create_course)
+check("อาจารย์ที่ยังไม่มีในบริษัทถูกสร้างเป็นแถวใหม่ + มีเช็กลิสต์ทันที", _create_course)
 
 
 def _reuse_person():

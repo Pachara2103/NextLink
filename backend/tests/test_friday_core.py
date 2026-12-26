@@ -339,19 +339,13 @@ def test_legacy_crm_name_shapes_do_not_break_options_or_history(friday_client):
     assert updated.json()["people"][0]["name"] == long_name
 
 
-def test_referenced_crm_delete_returns_409_and_never_enqueues_graph_mutation(friday_client,monkeypatch):
+def test_referenced_crm_delete_returns_409(friday_client):
     from api.v1.contact import router as contacts_router
     from api.v1.employee import router as employees_router
-    from services import outbox
     friday_client.app.include_router(contacts_router,prefix="/api/v1")
     friday_client.app.include_router(employees_router,prefix="/api/v1")
     headers = sign_in(friday_client)
     create(friday_client,headers)
-
-    def unexpected_graph_work(*args,**kwargs):
-        pytest.fail("Rejected CRM deletion must not enqueue or flush graph work")
-    monkeypatch.setattr(outbox,"enqueue",unexpected_graph_work)
-    monkeypatch.setattr(outbox,"flush",unexpected_graph_work)
     for path in ["/api/v1/contacts/1","/api/v1/employees/1","/api/v1/employees/1/sync"]:
         response = friday_client.delete(path,headers=headers)
         assert response.status_code == 409, response.text

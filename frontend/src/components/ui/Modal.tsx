@@ -1,6 +1,8 @@
 "use client";
 
 import {
+  createContext,
+  useContext,
   useEffect,
   useRef,
   useSyncExternalStore,
@@ -26,6 +28,16 @@ function useHydrated(): boolean {
     () => false,
   );
 }
+
+/**
+ * Where the dialogs below are portalled to. `null` (the default) is <body>.
+ *
+ * A console dialog opened from inside a native modal <dialog> — the dashboard's
+ * record dialogs — cannot live in <body>: everything outside the open <dialog>
+ * is inert while it sits in the top layer, so the form would show but not take
+ * a click. Such a <dialog> provides an element inside itself here instead.
+ */
+export const ModalPortalContext = createContext<HTMLElement | null>(null);
 
 /**
  * Centred confirm dialog. Deliberately not a <dialog>: the console renders
@@ -64,12 +76,17 @@ export function ConfirmModal({
 }) {
   const confirmRef = useRef<HTMLButtonElement>(null);
   const mounted = useHydrated();
+  const container = useContext(ModalPortalContext);
 
   useEffect(() => {
     if (!open) return;
 
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape" && !loading) onCancel();
+      if (event.key !== "Escape") return;
+      // Escape belongs to this dialog: a native <dialog> underneath must not
+      // treat the same key press as its own close request.
+      event.preventDefault();
+      if (!loading) onCancel();
     }
     document.addEventListener("keydown", onKeyDown);
 
@@ -144,7 +161,7 @@ export function ConfirmModal({
         </div>
       </div>
     </div>,
-    document.body,
+    container ?? document.body,
   );
 }
 
@@ -177,12 +194,16 @@ export function Modal({
   closeDisabled?: boolean;
 }) {
   const mounted = useHydrated();
+  const container = useContext(ModalPortalContext);
 
   useEffect(() => {
     if (!open) return;
 
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape" && !closeDisabled) onClose();
+      if (event.key !== "Escape") return;
+      // See ConfirmModal: the key is this dialog's, not the <dialog> below it.
+      event.preventDefault();
+      if (!closeDisabled) onClose();
     }
     document.addEventListener("keydown", onKeyDown);
 
@@ -244,6 +265,6 @@ export function Modal({
         )}
       </section>
     </div>,
-    document.body,
+    container ?? document.body,
   );
 }

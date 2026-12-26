@@ -130,6 +130,9 @@ export type {
   ContactUpdate,
 } from "./contact";
 
+/** ตาราง mous (หน้า MOU ใน dashboard) - เขียนมือไว้ก่อน ดู `./mou.ts` */
+export type { MouDocumentStatusCode, MouRecord, MouUpdate } from "./mou";
+
 /** One press of "อัปเดตข้อมูล", as `GET /line/update_logs` returns it. */
 export type { UpdateLog } from "./line";
 
@@ -190,10 +193,12 @@ export type {
   AgentEvent,
   AgentHandlers,
   AgentStep,
-  AgentStepKey,
   AgentStepState,
   ChatMessage,
   ChatRole,
+  ChatStatus,
+  ChatThread,
+  ChatThreadHistory,
 } from "./agent";
 
 // --- auth ----------------------------------------------------------------

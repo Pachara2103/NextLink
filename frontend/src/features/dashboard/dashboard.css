@@ -919,3 +919,97 @@ html[data-theme="dark"] .nextlink-dashboard .tone-dot.tone-blue { background: va
     font-weight: 700;
   }
 }
+
+/* ── MOU: ทะเบียนจากฐานข้อมูลกลาง ─────────────────────────────────────── */
+.nextlink-dashboard .mou-workspace-toolbar { position: sticky; top: 10px; z-index: 5; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; margin: 0 0 12px; pointer-events: none; }
+.nextlink-dashboard .mou-workspace-toolbar > * { pointer-events: auto; }
+.nextlink-dashboard .mou-workspace-toolbar .page-sections { position: static; width: fit-content; max-width: 100%; margin: 0; padding: 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: none; }
+.nextlink-dashboard .mou-toolbar-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.nextlink-dashboard .mou-toolbar-actions .secondary-button { min-height: 40px; padding-inline: 16px; border: 1px solid var(--line); color: var(--ink); background: var(--surface); }
+.nextlink-dashboard .mou-toolbar-actions .secondary-button:disabled { cursor: progress; opacity: .7; }
+.nextlink-dashboard .mou-connection { display: flex; align-items: center; gap: 6px; margin: 0 0 16px; font-size: 12px; }
+
+/* ตารางเลื่อนซ้าย-ขวาได้ แต่ไม่เห็นแถบเลื่อน และปุ่มรายละเอียดตรึงไว้ขวาสุด */
+.nextlink-dashboard .mou-table-wrap { scrollbar-width: none; -ms-overflow-style: none; overscroll-behavior-x: contain; }
+.nextlink-dashboard .mou-table-wrap::-webkit-scrollbar { display: none; width: 0; height: 0; }
+.nextlink-dashboard .mou-table { min-width: 2050px; }
+.nextlink-dashboard .mou-table th, .nextlink-dashboard .mou-table td { vertical-align: top; }
+.nextlink-dashboard .mou-table th { white-space: normal; min-width: 130px; line-height: 1.4; }
+.nextlink-dashboard .mou-table td { min-width: 150px; }
+.nextlink-dashboard .mou-table .mou-company-cell { min-width: 250px; max-width: 320px; }
+.nextlink-dashboard .mou-table .mou-note-cell { min-width: 230px; max-width: 280px; }
+.nextlink-dashboard .mou-table .mou-sticky-cell { position: sticky; right: 0; z-index: 2; min-width: 0; width: 1%; background: var(--surface); box-shadow: -10px 0 12px -10px rgba(14, 27, 53, .28); vertical-align: middle; }
+.nextlink-dashboard .mou-table th.mou-sticky-cell { top: 0; z-index: 3; }
+.nextlink-dashboard .mou-table tbody tr:hover .mou-sticky-cell { background: linear-gradient(var(--nd-blue-soft, #f7faff), var(--nd-blue-soft, #f7faff)), var(--surface); }
+.nextlink-dashboard .mou-company-secondary, .nextlink-dashboard .mou-company-aliases { display: block; color: var(--muted-2); font-size: 12px; line-height: 1.45; }
+.nextlink-dashboard .mou-company-aliases.is-empty { font-style: italic; }
+.nextlink-dashboard .mou-missing { color: var(--muted-2); font-style: italic; }
+.nextlink-dashboard .mou-auth-select { margin-top: 8px; }
+.nextlink-dashboard .mou-people-cell { display: grid; gap: 3px; justify-items: start; font-size: 13px; }
+.nextlink-dashboard .mou-people-more { padding: 1px 8px; border-radius: 999px; color: var(--blue); background: var(--nd-blue-soft, #eef4ff); font-size: 12px; font-weight: 800; cursor: help; }
+.nextlink-dashboard .mou-note-view { display: flex; align-items: flex-start; gap: 6px; }
+.nextlink-dashboard .mou-note-text { display: -webkit-box; flex: 1; min-width: 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; font-size: 13px; line-height: 1.5; white-space: pre-line; }
+.nextlink-dashboard .mou-note-view .mou-missing { flex: 1; font-size: 13px; }
+.nextlink-dashboard .mou-note-edit { display: inline-grid; flex: 0 0 auto; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid var(--nd-line, #dfe5ee); border-radius: 7px; color: var(--nd-muted, #5c6a83); background: var(--nd-surface, #fff); }
+.nextlink-dashboard .mou-note-edit:hover { border-color: var(--nd-blue-line, #8cafed); color: var(--blue); }
+.nextlink-dashboard .mou-note-edit:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+.nextlink-dashboard .mou-note-editor { display: grid; gap: 6px; }
+.nextlink-dashboard .mou-note-editor textarea { width: 100%; min-height: 72px; padding: 7px 9px; border: 1px solid var(--nd-blue, #7ba1e7); border-radius: 8px; outline: none; color: var(--nd-ink, #2d3a52); background: var(--nd-surface, #fff); font: inherit; font-size: 13px; line-height: 1.45; resize: vertical; }
+.nextlink-dashboard .mou-note-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.nextlink-dashboard .mou-note-actions button { min-height: 30px; padding: 5px 10px; font-size: 12px; }
+
+/* หน้ารายละเอียด */
+.nextlink-dashboard .mou-dialog { width: min(940px, calc(100vw - 28px)); }
+.nextlink-dashboard .mou-dialog-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: 18px; }
+.nextlink-dashboard .mou-dialog-heading { grid-row: 1 / 3; min-width: 0; }
+.nextlink-dashboard .mou-dialog-heading h2 { margin-top: 0; }
+.nextlink-dashboard .mou-dialog-subtitle { margin-top: 4px; }
+.nextlink-dashboard .mou-dialog-aliases { margin: 6px 0 0; color: var(--muted-2); font-size: 13px; }
+.nextlink-dashboard .mou-dialog-aliases.is-empty { font-style: italic; }
+.nextlink-dashboard .mou-dialog-header .dialog-header-actions { align-self: start; justify-content: flex-end; }
+.nextlink-dashboard .mou-dialog-history { grid-column: 2; grid-row: 2; align-self: end; justify-self: end; font-size: 13px; text-decoration: none; white-space: nowrap; }
+.nextlink-dashboard .mou-dialog-history:hover { text-decoration: underline; }
+.nextlink-dashboard .mou-dialog-tabbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 26px 0; }
+.nextlink-dashboard .mou-dialog-tabbar .io-subtabs { margin: 0; }
+.nextlink-dashboard .mou-dialog-tabbar .io-subtabs [role="tab"]:disabled { cursor: not-allowed; opacity: .55; }
+.nextlink-dashboard .mou-dialog-portal { flex: 0 0 auto; height: 0; }
+.nextlink-dashboard .mou-detail-groups { display: grid; gap: 26px; }
+.nextlink-dashboard .detail-block strong.is-empty { color: var(--muted-2); font-style: italic; font-weight: 600; }
+.nextlink-dashboard .mou-edit-form { gap: 28px; }
+.nextlink-dashboard .mou-date-field { position: relative; display: grid; align-content: start; gap: 6px; min-width: 0; }
+.nextlink-dashboard .mou-date-field > span { color: var(--muted); font-size: 12px; font-weight: 800; }
+.nextlink-dashboard .mou-date-control { display: flex; align-items: stretch; min-height: 36px; border: 1px solid var(--nd-line, #dfe5ee); border-radius: 8px; background: var(--nd-surface, #fff); }
+.nextlink-dashboard .mou-date-control:focus-within { border-color: var(--nd-blue, #7ba1e7); box-shadow: 0 0 0 3px rgba(59,112,220,.12); }
+.nextlink-dashboard .mou-date-display { flex: 1; min-width: 0; padding: 7px 10px; border: 0; color: var(--nd-ink, #2d3a52); background: transparent; font-size: 13px; text-align: left; }
+.nextlink-dashboard .mou-date-display.is-empty { color: var(--muted-2); font-style: italic; }
+.nextlink-dashboard .mou-date-clear, .nextlink-dashboard .mou-date-trigger { display: grid; place-items: center; width: 34px; padding: 0; border: 0; color: var(--nd-muted, #5c6a83); background: transparent; }
+.nextlink-dashboard .mou-date-trigger { border-left: 1px solid var(--nd-line, #dfe5ee); color: var(--blue); }
+.nextlink-dashboard .mou-date-clear:hover, .nextlink-dashboard .mou-date-trigger:hover { background: var(--nd-raised, #f2f5fa); }
+.nextlink-dashboard .mou-date-field button:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: -3px; }
+.nextlink-dashboard .mou-calendar { position: absolute; top: 100%; right: 0; z-index: 20; width: 272px; margin-top: 6px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: 0 16px 40px rgba(14, 27, 53, .18); }
+.nextlink-dashboard .mou-calendar-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.nextlink-dashboard .mou-calendar-head strong { color: var(--ink); font-size: 14px; }
+.nextlink-dashboard .mou-calendar-head button { width: 30px; height: 30px; border: 0; border-radius: 8px; color: var(--muted); background: var(--nd-raised, #f2f5fa); font-size: 18px; line-height: 1; }
+.nextlink-dashboard .mou-calendar-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.nextlink-dashboard .mou-calendar-weekday { padding: 4px 0; color: var(--muted-2); font-size: 11px; font-weight: 800; text-align: center; }
+.nextlink-dashboard .mou-calendar-day { height: 32px; padding: 0; border: 0; border-radius: 8px; color: var(--ink); background: transparent; font-size: 13px; }
+.nextlink-dashboard .mou-calendar-day:hover { background: var(--nd-blue-soft, #eef4ff); }
+.nextlink-dashboard .mou-calendar-day.is-today { box-shadow: inset 0 0 0 1px var(--blue); }
+.nextlink-dashboard .mou-calendar-day.is-selected { color: #fff; background: var(--blue); font-weight: 800; }
+.nextlink-dashboard .mou-calendar-foot { display: flex; justify-content: flex-end; margin-top: 8px; }
+.nextlink-dashboard .mou-calendar-foot .text-button { font-size: 13px; }
+.nextlink-dashboard .mou-contacts-tab { display: grid; gap: 26px; }
+.nextlink-dashboard .mou-contacts-section .section-heading-row { margin-bottom: 10px; }
+.nextlink-dashboard .mou-contacts-section h3 { margin: 0; }
+.nextlink-dashboard .mou-person-list { display: grid; gap: 12px; }
+.nextlink-dashboard .mou-empty-note { margin: 0; padding: 18px; border: 1px dashed var(--line); border-radius: 12px; color: var(--muted); font-size: 13px; text-align: center; }
+@media (max-width: 720px) {
+  .nextlink-dashboard .mou-dialog-header { grid-template-columns: minmax(0, 1fr); }
+  .nextlink-dashboard .mou-dialog-heading { grid-row: auto; }
+  .nextlink-dashboard .mou-dialog-history { grid-column: 1; grid-row: auto; justify-self: start; margin-top: 10px; }
+  .nextlink-dashboard .mou-dialog-tabbar { padding-inline: 18px; }
+  .nextlink-dashboard .mou-toolbar-actions { width: 100%; }
+  .nextlink-dashboard .mou-toolbar-actions .secondary-button { flex: 1; }
+}
+.nextlink-dashboard .mou-alert { display: grid; justify-items: start; gap: 6px; margin: 0 0 16px; padding: 14px 16px; border: 1px solid var(--nd-orange-line, #f1c58b); border-radius: 12px; color: var(--ink); background: var(--nd-orange-soft, #fff7ec); }
+.nextlink-dashboard .mou-alert p { margin: 0; color: var(--muted); font-size: 13px; }

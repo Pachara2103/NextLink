@@ -1,41 +1,66 @@
-
 export type ChatRole = "user" | "ai";
 
-/** One row of `chat_histories` as `GET /chat_histories` returns it. */
+/** `ok` = a normal answer; `error` = the run failed and the message says so. */
+export type ChatStatus = "ok" | "error";
+
+/** One row of `chat_histories` as the backend returns it. */
 export interface ChatMessage {
   id: number;
-  userId: string;
+  threadId: string;
   role: ChatRole;
   message: string;
-  /** Only an answer straight out of a run has one; history rows read null. */
+  status: ChatStatus;
+  /** Only AI rows have token counts; questions read null. */
+  inputTokens: number | null;
+  outputTokens: number | null;
   totalTokens: number | null;
   createdAt: string;
 }
 
-/**
- * The graph has four nodes but a reader only cares about three ideas, so both
- * search nodes report as "search". Backend: `ai/services/ai.py::NODE_STEP`.
- */
-export type AgentStepKey = "classify" | "search" | "agent";
+/** One conversation (`chat_threads`). */
+export interface ChatThread {
+  id: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  messageCount: number;
+  totalTokens: number;
+}
 
-/** "skipped" is a real outcome: a question that needs no lookup routes past it. */
-export type AgentStepState = "pending" | "active" | "done" | "skipped";
+/** `GET /chat_histories`: one thread (the latest when none is named). */
+export interface ChatThreadHistory {
+  thread: ChatThread | null;
+  items: ChatMessage[];
+  total: number;
+}
+
+/**
+ * There is no fixed plan any more: the agent decides which tools to call, and
+ * every call becomes a line of its own ("กำลังค้นหาบุคคล: บาส"). A step with a
+ * key already on screen updates that line; a new key appends one.
+ * Backend: `ai/services/ai.py`.
+ *
+ *   think-<n>        the model is thinking (round n)
+ *   tool-<call id>   one tool call
+ */
+export type AgentStepState = "active" | "done" | "error";
 
 export interface AgentStep {
-  key: AgentStepKey;
+  key: string;
   label: string;
   state: AgentStepState;
 }
 
 /** What one frame of `POST /agent/call/stream` means, after parsing. */
 export type AgentEvent =
-  | { type: "plan"; steps: AgentStep[] }
+  | { type: "thread"; threadId: string; title: string }
   | { type: "step"; step: AgentStep }
   | { type: "answer"; message: ChatMessage }
   | { type: "error"; message: string };
 
-/** Callbacks `askAgent` fires as the run reports in. */
+/** Callbacks `agentService.ask` fires as the run reports in. */
 export interface AgentHandlers {
-  onPlan?: (steps: AgentStep[]) => void;
+  /** First frame of every run; a new conversation learns its id here. */
+  onThread?: (threadId: string, title: string) => void;
   onStep?: (step: AgentStep) => void;
 }

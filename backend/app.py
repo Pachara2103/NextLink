@@ -1,6 +1,5 @@
 import asyncio
 import logging
-import time
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -14,10 +13,9 @@ from ai.graph import get_graph
 from api.v1.router import api_router
 from core import config
 from core.ai import warmup
-from core.db import graph_db, nl_db
+from core.db import nl_db
 from core.exceptions import AppException
 from core.exception_handlers import app_exception_handler
-from services import outbox
 
 logging.basicConfig(
     level=logging.INFO,
@@ -41,28 +39,6 @@ STARTED_AT = datetime.now(timezone.utc).isoformat()
 
 #: path ที่ตอบได้เสมอแม้ยังไม่พร้อม - ไม่งั้น client ไม่มีทางรู้ว่าต้องรออีกนานแค่ไหน
 _ALWAYS_OPEN = ("/api/v1/health", "/docs", "/redoc", "/openapi.json")
-
-
-async def _replay_outbox_forever():
-    """ตามเก็บงานเขียนกราฟที่ค้างอยู่ เป็นระยะ ตลอดอายุของ process
-
-    งานส่วนใหญ่ถูกยิงทันทีหลัง commit อยู่แล้ว (services/outbox.py::flush)
-    ตัวนี้มีไว้สำหรับงานที่ flush ไม่สำเร็จ และงานที่ commit ไปแล้วแต่ process
-    ถูกฆ่าก่อนได้ยิง - ซึ่งคือเคสที่ทำให้ pg กับ neo4j ไม่ตรงกันแบบเดิม
-    """
-    while True:
-        try:
-            await asyncio.sleep(config.OUTBOX_INTERVAL_SECONDS)
-            result = await asyncio.to_thread(outbox.replay_pending)
-            if result["applied"] or result["failed"]:
-                logger.info(
-                    "outbox replay: สำเร็จ %s งาน, ยังค้าง %s งาน",
-                    result["applied"], result["failed"],
-                )
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            logger.exception("outbox replay รอบนี้ล้ม - จะลองใหม่รอบหน้า")
 
 
 @asynccontextmanager
@@ -89,44 +65,23 @@ async def lifespan(app: FastAPI):
             "a model will retry the load"
         )
 
-    for name, db in (("postgres", nl_db), ("neo4j", graph_db)):
-        try:
-            await asyncio.to_thread(db.check)
-            logger.info("%s reachable", name)
-        except Exception:
-            logger.exception("%s is not reachable at startup", name)
-
-    # ก่อนเปิดรับ request: เก็บงานกราฟที่ค้างจาก process ก่อนหน้าให้หมดก่อน
-    # ถ้า process ที่แล้วถูกฆ่ากลางคำสั่ง งานที่ค้างอยู่คือความไม่ตรงกันที่
-    # ยังไม่ถูกซ่อม - ซ่อมตอนนี้ ก่อนที่ใครจะอ่านข้อมูลผิด ๆ ไป
     try:
-        result = await asyncio.to_thread(outbox.replay_pending)
-        if result["applied"] or result["failed"]:
-            logger.info(
-                "outbox ตอน start: สำเร็จ %s งาน, ยังค้าง %s งาน",
-                result["applied"], result["failed"],
-            )
+        await asyncio.to_thread(nl_db.check)
+        logger.info("postgres reachable")
     except Exception:
-        logger.exception("replay outbox ตอน start ไม่สำเร็จ")
+        logger.exception("postgres is not reachable at startup")
 
-    replay_task = asyncio.create_task(_replay_outbox_forever())
     APP_READY = True
     logger.info("app ready - boot id %s", BOOT_ID)
 
     yield
 
     APP_READY = False
-    replay_task.cancel()
-    try:
-        await replay_task
-    except asyncio.CancelledError:
-        pass
 
-    for name, db in (("postgres", nl_db), ("neo4j", graph_db)):
-        try:
-            db.close()
-        except Exception:
-            logger.exception("failed to close %s", name)
+    try:
+        nl_db.close()
+    except Exception:
+        logger.exception("failed to close postgres")
 
 
 app = FastAPI(
@@ -188,7 +143,6 @@ def health_api():
 
     ไม่แตะฐานข้อมูลเลย: frontend poll ทุก 2 วินาทีตอนเชื่อมต่อไม่ได้ ถ้าตัวนี้
     ต้องคุยกับ pg ทุกครั้ง มันจะกลายเป็นภาระตอนที่ระบบกำลังแย่อยู่แล้ว
-    จำนวนงานกราฟที่ค้างดูได้ที่ /api/v1/admin/graph/outbox แทน
     """
     return {
         "status": "ok",
@@ -196,48 +150,6 @@ def health_api():
         "ready": APP_READY,
         "bootId": BOOT_ID,
         "startedAt": STARTED_AT,
-    }
-
-
-@app.get("/api/v1/health/graph", tags=["health"])
-async def graph_keepalive_api():
-    """ยิง Neo4j หนึ่งครั้งเพื่อกันไม่ให้ Aura พัก instance ทิ้ง
-
-    Aura พัก instance ที่ไม่มี query เลยติดกัน 3 วัน แล้วต้องเข้าไปกดปลุกเอง
-    ที่ console ตัวนี้จึงมีไว้ให้ cron ข้างนอกยิงทุกวัน - ดู
-    .github/workflows/graph-keepalive.yml - หนึ่ง RETURN 1 ต่อวันก็พอให้ตัวนับ
-    เริ่มใหม่ตลอด
-
-    แยกจาก /api/v1/health เพราะตัวนั้นตั้งใจไม่ให้แตะฐานข้อมูลเลย (frontend
-    poll ทุก 2 วินาทีตอนเซิร์ฟเวอร์ล่ม) ส่วนตัวนี้ถูกยิงวันละครั้งและ "แตะ
-    ฐานข้อมูลจริง" คือหน้าที่ของมัน
-
-    ไม่บังคับล็อกอิน เพราะ cron ข้างนอกไม่มี token และสิ่งที่ตอบกลับมีแค่
-    สถานะการเชื่อมต่อ ไม่มีข้อมูลในฐานหลุดออกไป ตอบ 503 เมื่อต่อไม่ติด เพื่อ
-    ให้ cron ที่ยิงมาเห็นเป็น failure แทนที่จะเงียบไปเฉย ๆ
-    """
-    started = time.perf_counter()
-    try:
-        await asyncio.to_thread(graph_db.ping)
-    except Exception as exc:
-        logger.exception("graph keepalive ล้มเหลว")
-        return JSONResponse(
-            status_code=503,
-            content={
-                "status": "error",
-                "graph": False,
-                "detail": str(exc),
-                "checkedAt": datetime.now(timezone.utc).isoformat(),
-            },
-        )
-
-    took = round((time.perf_counter() - started) * 1000)
-    logger.info("graph keepalive ok (%d ms)", took)
-    return {
-        "status": "ok",
-        "graph": True,
-        "tookMs": took,
-        "checkedAt": datetime.now(timezone.utc).isoformat(),
     }
 
 

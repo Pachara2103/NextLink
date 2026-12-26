@@ -8,17 +8,17 @@ import type { AgentStep, AgentStepState } from "@/types/agent";
  * What the agent is doing right now.
  *
  * A spinner alone says "wait" and nothing else, and these runs take seconds:
- * the graph classifies the question, may go and look something up, then writes
- * the answer. The checklist comes from the server — one `event: step` per
- * change — so what is on screen is what the graph is actually doing, not a
- * timed animation pretending to be it.
+ * the agent reads the question, calls whichever tools it decides on ("ค้นหา
+ * บุคคล: บาส", "ค้นข้อมูล MOU"), maybe several rounds, then writes the answer.
+ * The checklist comes from the server — one `event: step` per change — so the
+ * lines on screen are the tool calls the agent actually made, not a fixed plan.
+ * A tool that failed shows as `error`; the agent usually retries on the next line.
  */
 
 const STATE_STYLE: Record<
   AgentStepState,
   { row: string; icon: IconName | null; iconClass: string }
 > = {
-  pending: { row: "text-text-4", icon: null, iconClass: "" },
   active: {
     row: "text-text",
     icon: "loader",
@@ -29,10 +29,10 @@ const STATE_STYLE: Record<
     icon: "check",
     iconClass: "size-3.5 text-ok",
   },
-  skipped: {
-    row: "text-text-4",
-    icon: "arrow-right",
-    iconClass: "size-3.5 text-text-4",
+  error: {
+    row: "text-text-3",
+    icon: "alert",
+    iconClass: "size-3.5 text-warn",
   },
 };
 

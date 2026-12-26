@@ -50,6 +50,10 @@ runner; do not bootstrap it again or edit the previous SQL files. Existing
 activities, revisions, audit snapshots and mutation receipts are preserved.
 The regression suite exercises this upgrade with existing F1 data.
 
+`20261207_001_drop_graph_outbox.sql` drops `graph_outbox`. Neo4j is no longer
+used, so the graph write queue that `init.sql` still creates has no reader or
+writer. `init.sql` itself is left unchanged because its checksum is recorded.
+
 The main branch's elective module also requires `electives.sql`, which remains
 a separate legacy migration and is not included by the numbered Friday runner.
 Follow the elective module's setup instructions for that schema. Applying only
@@ -64,3 +68,28 @@ existing session tests run with:
 ```sh
 python -m pytest backend/tests/test_friday_migrations.py backend/tests/test_auth_security.py -q
 ```
+
+`20261211_001_ai_agent.sql` prepares the AI agent (คุณขวัญใจ, `ai/`):
+pg_trgm name-search indexes, read-only views in schema `ai`, the login role
+`ai_reader` (only those views, read-only, 5 s statement timeout, 5 connections),
+and new `chat_threads` / `chat_histories` tables. **It drops the old
+`chat_histories` table and its rows.** The role is created without a password;
+after migrating, set one from the same operator connection:
+
+```sh
+python backend/scripts/setup_ai_reader.py
+```
+
+The script reads `AI_READER_PASSWORD` from the environment or `backend/.env`,
+or generates one and appends it to `backend/.env`. It never prints the password.
+The backend connects as `ai_reader` with that password (`core/db.py::ai_db`).
+`pg_trgm` must live in schema `public` (the default for `CREATE EXTENSION`),
+because `ai/services/tools.py` calls `public.word_similarity`.
+
+`20261211_001_ai_agent.sql` is safe to run again on a database where it was
+already applied by hand (psql): it only drops the *old* `chat_histories`
+(without `thread_id`), so existing conversations are kept.
+
+`ai.people` unions employees and contacts (`person_type` `employee` /
+`contact`), so the agent's `search_person` finds both; the base tables stay
+separate.

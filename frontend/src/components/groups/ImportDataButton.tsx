@@ -14,7 +14,7 @@ import type { ImportResult } from "@/types";
 const PREFIX = "นำเข้าข้อมูลไม่สำเร็จ";
 
 /**
- * "นำเข้าข้อมูล" บนหน้ากลุ่มไลน์และบริษัท — อัปโหลดไฟล์ MoU (.xlsx)
+ * "นำเข้าข้อมูล" บนหน้า MOU (dashboard) — อัปโหลดไฟล์ MoU (.xlsx)
  *
  * ฝั่ง server เขียนทีละแถว (companies + mous + employees) แถวไหนพังก็
  * rollback ทั้งแถว แล้วส่ง No ของแถวนั้นกลับมา — ผลจึงแสดงเป็น dialog ที่
@@ -23,7 +23,21 @@ const PREFIX = "นำเข้าข้อมูลไม่สำเร็จ"
  * บริษัทที่นำเข้ายังไม่ผูกกลุ่มไลน์ (group_id = null) จึงไปโผล่ที่
  * "บริษัทที่ยังไม่ผูกกลุ่มไลน์" หลังรีเฟรช
  */
-export function ImportDataButton() {
+export function ImportDataButton({
+  onImported,
+  className,
+}: {
+  /**
+   * เรียกเมื่อมีแถวที่ commit แล้ว (success > 0) ให้หน้าที่วางปุ่มอ่านข้อมูลของตัวเองใหม่
+   * ไม่ส่งมา = อ่านรายการบริษัทของ console ใหม่ (sync "groups") แบบเดิม
+   */
+  onImported?: (result: ImportResult) => void;
+  /**
+   * ส่งมาเมื่อปุ่มอยู่ในหน้า dashboard: ใช้ปุ่ม HTML ธรรมดากับ class ของ dashboard
+   * (secondary-button) ให้หน้าตาเหมือนปุ่มข้าง ๆ แทนปุ่มของ console
+   */
+  className?: string;
+} = {}) {
   const { syncing, sync, notify } = useConsole();
   const inputRef = useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState(false);
@@ -47,7 +61,10 @@ export function ImportDataButton() {
       setFileName(file.name);
       setResult(res);
       // แถวที่สำเร็จ commit ไปแล้ว — อ่านรายการบริษัทใหม่ให้จอตรงกับฐานข้อมูล
-      if (res.success > 0) void sync("groups");
+      if (res.success > 0) {
+        if (onImported) onImported(res);
+        else void sync("groups");
+      }
     } catch (error) {
       notify({
         kind: "error",
@@ -70,14 +87,26 @@ export function ImportDataButton() {
         className="hidden"
         onChange={(event) => void onPick(event)}
       />
-      <Button
-        icon="upload"
-        loading={importing}
-        disabled={importing || syncing !== null}
-        onClick={() => inputRef.current?.click()}
-      >
-        นำเข้าข้อมูล
-      </Button>
+      {className ? (
+        <button
+          type="button"
+          className={className}
+          disabled={importing || syncing !== null}
+          aria-busy={importing}
+          onClick={() => inputRef.current?.click()}
+        >
+          {importing ? "กำลังนำเข้าข้อมูล…" : "นำเข้าข้อมูล"}
+        </button>
+      ) : (
+        <Button
+          icon="upload"
+          loading={importing}
+          disabled={importing || syncing !== null}
+          onClick={() => inputRef.current?.click()}
+        >
+          นำเข้าข้อมูล
+        </Button>
+      )}
 
       {result && (
         <ImportResultModal

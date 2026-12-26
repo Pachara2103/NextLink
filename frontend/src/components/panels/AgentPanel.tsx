@@ -41,6 +41,8 @@ export function AgentPanel() {
   const { notify } = useConsole();
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  /** The conversation being continued; null = the next question starts a new one. */
+  const [threadId, setThreadId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [steps, setSteps] = useState<AgentStep[]>([]);
@@ -78,8 +80,10 @@ export function AgentPanel() {
   async function loadHistory() {
     setLoadingHistory(true);
     try {
-      const items = await agentService.history();
+      // The latest conversation, with its id, so the next question continues it.
+      const { thread, items } = await agentService.history();
       setMessages(items);
+      setThreadId(thread?.id ?? null);
       setHistoryLoaded(true);
       if (items.length === 0) {
         notify({
@@ -106,6 +110,7 @@ export function AgentPanel() {
     abort.current?.abort();
     abort.current = null;
     setMessages([]);
+    setThreadId(null);
     setSteps([]);
     setBusy(false);
     setDraft("");
@@ -118,9 +123,12 @@ export function AgentPanel() {
 
     const asked: ChatMessage = {
       id: localId.current--,
-      userId: "",
+      threadId: threadId ?? "",
       role: "user",
       message: text,
+      status: "ok",
+      inputTokens: null,
+      outputTokens: null,
       totalTokens: null,
       createdAt: new Date().toISOString(),
     };
@@ -137,12 +145,15 @@ export function AgentPanel() {
     try {
       const answer = await agentService.ask(
         text,
+        threadId,
         {
-          onPlan: (plan) => setSteps(plan),
+          // A new conversation learns its id from the first frame; keeping it
+          // here means the next question continues this thread.
+          onThread: (id) => setThreadId(id),
           onStep: (step) => {
-            // The step carries the label the server chose for it — "กำลังค้นหา
-            // สถานะ MOU" rather than a generic one — so the header echoes
-            // whichever step is running.
+            // Steps arrive as the agent calls tools — "กำลังค้นหาบุคคล: บาส" —
+            // so the header echoes whichever one is running. A known key
+            // updates its line; a new key adds one.
             if (step.state === "active") setStatusLabel(step.label);
             setSteps((prev) => {
               const next = prev.some((s) => s.key === step.key)

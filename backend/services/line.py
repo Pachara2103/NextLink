@@ -11,8 +11,7 @@ from schemas.company import CompanyName, Company
 from schemas.employee import EmployeeBase
 from schemas.enums import ContactStatus
 from schemas.base import ListResponse
-from services import outbox
-from services.employee import create_employee_pg
+from services.employee import create_employee_tx
 from services.line_draft import company_id_of_group, upsert_pending_draft
 
 from typing import Any
@@ -169,8 +168,7 @@ def update_information(user_id: int, group_data: dict[str, GroupInfo]) ->  ListR
     merge กับบริษัทแล้ว) จอถือข้อมูลชุดนี้อยู่แล้วตั้งแต่ GET /line/groups +
     GET /companies จึงส่งกลับมาแทนที่จะให้ที่นี่ query ซ้ำ
 
-    เขียนเฉพาะ postgres เท่านั้น ไม่แตะกราฟ - แถวที่ได้จากรอบนี้ยังเป็น pending
-    รอคนยืนยัน จะ sync ขึ้นกราฟตอนที่มีคนกดยืนยันผ่าน sync_* ตามทางเดินปกติ
+    แถวที่ได้จากรอบนี้ยังเป็น pending รอคนยืนยัน
 
     กลุ่มที่ผูกบริษัทแล้ว: เขียนผู้ประสานงานเป็น employees (pending) ของบริษัทนั้นเลย
     กลุ่มที่ยังไม่ผูก: ไม่สร้างบริษัทเอง ผลสรุปพักไว้ใน line_summary_drafts ให้ user
@@ -242,14 +240,14 @@ def update_information(user_id: int, group_data: dict[str, GroupInfo]) ->  ListR
                 continue
 
             for contact in contacts:
-                _ = create_employee_pg(
+                _ = create_employee_tx(
+                    conn,
                     EmployeeBase(
                         **contact,
                         status=ContactStatus.PENDING,
                         company_id=company_id,
                     ),
                     user_id=user_id,
-                    conn=conn,
                 )
 
             _read_group_messages(group_id=group_id, last_read_at=group_messages[group_id]["last_read_at"], conn=conn)

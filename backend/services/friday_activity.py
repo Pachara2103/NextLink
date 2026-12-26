@@ -1,4 +1,4 @@
-"""Friday activity persistence; no graph projection or external side effects.
+"""Friday activity persistence; no external side effects.
 
 The *_in_transaction functions also serve reviewed imports. The caller owns
 commit/rollback; child mutations, revision, audit and receipts share one commit.

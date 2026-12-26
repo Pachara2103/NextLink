@@ -4,7 +4,6 @@ import { useMemo, useState } from "react";
 
 import { FreeGroupSection } from "@/components/groups/FreeGroupSection";
 import { GroupLayoutToggle } from "@/components/groups/GroupLayoutToggle";
-import { ImportDataButton } from "@/components/groups/ImportDataButton";
 import { GroupList, GroupSection } from "@/components/groups/GroupSection";
 import { Icon } from "@/components/icons";
 import { Button } from "@/components/ui/Button";
@@ -74,7 +73,7 @@ export function GroupsPanel() {
           >
             รีเฟรชกลุ่มไลน์
           </Button>
-          <ImportDataButton />
+          {/* นำเข้าข้อมูล (ไฟล์ MoU) ย้ายไปอยู่หน้า MOU ใน dashboard แล้ว */}
         </div>
       </header>
 

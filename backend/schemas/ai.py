@@ -1,44 +1,40 @@
+from typing import Literal
+from uuid import UUID
+
+from pydantic import Field
 
 from schemas.api import ApiBaseModel
-from pydantic import Field
-from schemas.enums import RelevantType
-from datetime import datetime
-from pydantic import BaseModel
-from schemas.enums import QuestionCategory, ChatRole
-from typing import Literal
-
-class ExtractedEntities(BaseModel):
-    person_name: str | None = Field(None, description="ชื่อบุคคลที่ถูกกล่าวถึงในคำถาม")
-    company_name: str | None  = Field(None, description="ชื่อบริษัทหรือองค์กรที่ถูกกล่าวถึง")
-
-class QuestionAnalysis(ExtractedEntities):
-    category: QuestionCategory = Field(QuestionCategory.OTHER, description="หมวดหมู่ของคำถาม")
 
 
 class ChatAsk(ApiBaseModel):
     question: str = Field(..., min_length=1, max_length=1000)
+    #: ไม่ส่ง = เริ่มบทสนทนาใหม่ / ส่ง = คุยต่อใน thread เดิม (ต้องเป็นของ user คนนี้)
+    thread_id: UUID | None = None
 
-AgentStepKey = Literal["classify", "search", "agent"]
 
-#   pending  — not started
-#   active   — running right now
-#   done     — finished
-#   skipped  — the route did not go through this step at all
-AgentStepState = Literal["pending", "active", "done", "skipped"]
+#   active — กำลังทำ
+#   done   — เสร็จแล้ว
+#   error  — tool ทำงานไม่สำเร็จ (agent อาจลองใหม่ในขั้นถัดไป)
+AgentStepState = Literal["active", "done", "error"]
 
 
 class AgentStep(ApiBaseModel):
-    """One line of the checklist the console shows while the agent thinks."""
+    """1 บรรทัดของ checklist ระหว่าง agent ทำงาน
 
-    key: AgentStepKey
+    ไม่มีรายการขั้นตอนล่วงหน้า: ขั้นตอนเกิดตาม tool ที่ LLM เลือกเรียกจริง
+    key เดิม = อัปเดตบรรทัดเดิม / key ใหม่ = บรรทัดใหม่ต่อท้าย
+      think-<n>         LLM กำลังคิด (รอบที่ n)
+      tool-<call id>    tool 1 ครั้ง เช่น "กำลังค้นหาบุคคล: บาส"
+    """
+    key: str
     label: str
-    state: AgentStepState = "pending"
+    state: AgentStepState = "active"
 
 
-class AgentPlan(ApiBaseModel):
-    """The whole checklist, sent once before the first step starts."""
-
-    steps: list[AgentStep]
+class AgentThreadInfo(ApiBaseModel):
+    """event: thread - ส่งเป็น event แรกเสมอ หน้าเว็บเก็บ thread_id ไว้ถามต่อ"""
+    thread_id: UUID
+    title: str
 
 
 class AgentError(ApiBaseModel):

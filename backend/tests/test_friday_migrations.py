@@ -36,6 +36,8 @@ def temporary_schema():
         connection.close()
         with control.cursor() as cursor:
             cursor.execute(sql.SQL("DROP SCHEMA {} CASCADE;").format(sql.Identifier(schema)))
+            # views schema that 20261211_001_ai_agent.sql creates beside a non-public schema
+            cursor.execute(sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE;").format(sql.Identifier(schema + "_ai")))
         control.close()
 
 
@@ -84,7 +86,11 @@ def test_followup_upgrade_preserves_existing_friday_data_and_receipts(tmp_path):
             INSERT INTO friday_audit_events(activity_id,actor_user_id,operation,after_data) VALUES (1,1,'create','{"title":"Existing Friday"}');
             INSERT INTO friday_mutation_receipts(actor_user_id,operation,idempotency_key,request_hash,activity_id,response_data)
                 VALUES (1,'create','existing-key',repeat('a',64),1,'{"title":"Original response"}');""")
-        assert apply_migrations(connection) == ["20261019_001_friday_followups.sql"]
+        # every later numbered migration is pending, followups first; listed from the
+        # real directory so adding a migration does not break this upgrade check
+        pending = [p.name for p in sorted(MIGRATIONS.glob("[0-9]*.sql")) if p.name > "20261015_002_friday_imports.sql"]
+        assert pending[0] == "20261019_001_friday_followups.sql"
+        assert apply_migrations(connection) == pending
         assert apply_migrations(connection) == []
         assert run_sql(connection,"SELECT title,revision FROM friday_activities",fetch=True) == [("Existing Friday",7)]
         assert run_sql(connection,"SELECT after_data,detail FROM friday_audit_events",fetch=True) == [({"title":"Existing Friday"},None)]

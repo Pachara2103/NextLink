@@ -3,7 +3,6 @@ import os
 import threading
 
 from langchain_google_genai import ChatGoogleGenerativeAI
-from neo4j_graphrag.embeddings import SentenceTransformerEmbeddings
 
 # import นี้ทำให้ .env ถูกอ่านแน่นอน ไม่ว่าใครจะ import ไฟล์นี้ก่อนใคร
 from core import config
@@ -37,6 +36,22 @@ def get_llm():
     return _llm_instance
 
 
+class _SentenceTransformerEmbedder:
+    """ห่อ sentence_transformers ให้มี embed_query แบบเดียวกับตัวเดิมของ neo4j_graphrag
+
+    import ข้างในเพราะ sentence-transformers (และ torch) ไม่ได้อยู่ใน
+    requirements.txt - ต้องติดตั้งเองในเครื่องที่จะใช้ embedding
+    """
+
+    def __init__(self, model: str):
+        from sentence_transformers import SentenceTransformer
+
+        self._model = SentenceTransformer(model)
+
+    def embed_query(self, text: str) -> list[float]:
+        return self._model.encode(text).flatten().tolist()
+
+
 def get_embedder():
     global _embedder_instance
     if _embedder_instance is None:
@@ -47,9 +62,7 @@ def get_embedder():
                     config.EMBEDDING_MODEL,
                     os.getpid(),
                 )
-                _embedder_instance = SentenceTransformerEmbeddings(
-                    model=config.EMBEDDING_MODEL
-                )
+                _embedder_instance = _SentenceTransformerEmbedder(config.EMBEDDING_MODEL)
                 logger.info("embedding model ready (%s)", config.EMBEDDING_MODEL)
     return _embedder_instance
 

@@ -53,13 +53,10 @@ class MessageType(StrEnum):
 class TokenLogType(StrEnum):
     LINE_GROUP = "line_group"; CHAT = "chat"
 
-class QuestionCategory(StrEnum):
-    PERSONAL_CONTACT = "personal_contact"    
-    MOU = "mou"
-    RELATIONSHIP = "relationship"
-    ACTIVITY = "activity"
-    HISTORY = "history"
-    OTHER = "other"
+class ChatStatus(StrEnum):
+    """chat_histories.status - error = รอบนั้นรันไม่จบ (คำตอบเป็นข้อความแจ้ง error)"""
+    OK = "ok"
+    ERROR = "error"
     
 class DocumentStatus(StrEnum):
     UNDER_REVISION_BY_CHULA_LEGAL_COUNSEL = "under_revision_by_chula_legal_counsel"  # แก้ไขที่นิติกรจุฬาฯ

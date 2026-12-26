@@ -41,9 +41,8 @@ from schemas.line import (
     DraftPayload,
     LineSummaryDraft,
 )
-from services import outbox
-from services.company import get_company, link_company_pg, sync_create_company
-from services.employee import create_employee_pg
+from services.company import create_company_tx, get_company, link_company_tx
+from services.employee import create_employee_tx
 from utils.mapping import columns_of, rows_to_models
 
 logger = logging.getLogger(__name__)
@@ -385,7 +384,6 @@ def commit_draft(draft_id: int, req: CommitDraftRequest, user_id: int) -> Commit
         raise BadRequestError()
 
     company_created = False
-    graph_touched = False
 
     with nl_db.get_connection() as conn:
         draft = _lock_pending_draft(draft_id, conn)
@@ -416,8 +414,8 @@ def commit_draft(draft_id: int, req: CommitDraftRequest, user_id: int) -> Commit
                     raise BadRequestError(
                         message="มีบริษัทชื่อนี้อยู่ในระบบแล้ว กรุณาเลือก \"ผูกกับบริษัทเดิม\" หรือแก้ชื่อ"
                     )
-            company_id = sync_create_company(name, group_id=group_id, conn=conn)
-            company_created = graph_touched = True
+            company_id = create_company_tx(conn, name, group_id=group_id)
+            company_created = True
         else:
             company = get_company(req.company_id, conn=conn)
             company_id = company.id
@@ -425,15 +423,12 @@ def commit_draft(draft_id: int, req: CommitDraftRequest, user_id: int) -> Commit
                 raise BadRequestError(message="กลุ่มไลน์นี้ถูกผูกกับบริษัทอื่นไปแล้ว กรุณารีเฟรช")
             if company.group_id != group_id:
                 # บริษัทที่ผูกกลุ่มอื่นอยู่จะย้ายมาผูกกลุ่มนี้แทน (จอเตือนไว้แล้ว)
-                link_company_pg(id=company_id, group_id=group_id, conn=conn)
-                outbox.enqueue(conn, outbox.COMPANY, company_id, outbox.LINK, payload={"group_id": group_id})
-                graph_touched = True
+                link_company_tx(conn, id=company_id, group_id=group_id)
 
         decisions = _decisions_for(payload, req.coordinators)
         people = _employees_of(company_id, conn)
         existing: set[str] = set().union(*(keys for _, keys in people.values()))
         created = linked = skipped = 0
-        graph_employees: list[int] = []
 
         for index, person in enumerate(payload.contacts):
             decision = decisions.get(index)
@@ -451,37 +446,25 @@ def commit_draft(draft_id: int, req: CommitDraftRequest, user_id: int) -> Commit
                     raise BadRequestError(
                         message="ผู้ประสานงานเดิมที่เลือกไม่ได้อยู่ในบริษัทนี้ กรุณารีเฟรช"
                     )
-                employee = _fill_blank_fields(decision.employee_id, person, conn)
-                # pending ยังไม่ขึ้นกราฟ (ขึ้นตอนกดยืนยัน) - แถวที่ยืนยันแล้วต้อง sync
-                if employee.status != ContactStatus.PENDING:
-                    outbox.enqueue(
-                        conn, outbox.EMPLOYEE, employee.id, outbox.UPSERT,
-                        employee.model_dump(mode="json", by_alias=False),
-                    )
-                    graph_employees.append(employee.id)
+                _fill_blank_fields(decision.employee_id, person, conn)
                 existing |= keys
                 linked += 1
                 continue
 
-            create_employee_pg(
+            create_employee_tx(
+                conn,
                 EmployeeBase(
                     **person.model_dump(by_alias=False),
                     status=ContactStatus.PENDING,
                     company_id=company_id,
                 ),
                 user_id=user_id,
-                conn=conn,
             )
             existing |= keys
             created += 1
 
         _resolve(draft_id, "committed", user_id, company_id, conn)
         conn.commit()
-
-    if graph_touched:
-        outbox.flush(outbox.COMPANY, company_id)
-    for employee_id in graph_employees:
-        outbox.flush(outbox.EMPLOYEE, employee_id)
 
     logger.info(
         "commit_draft %s -> company %s (created=%s) employees +%d link %d skip %d",

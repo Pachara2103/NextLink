@@ -122,24 +122,26 @@ CREATE TABLE IF NOT EXISTS mous (
     mou_template TEXT,                                     -- 'อว. (Template MoU)'
     
     -- บันทึกขอตรวจแก้ MoU (คพ.)
-    company_revision_doc TEXT,                             -- 'คพ.บันทึกขอตรวจแก้ MoU'
-    company_revision_date DATE,                            -- 'วันที่ บันทึกขอตรวจแก้ MoU'
+    mou_revision_doc TEXT,                                 -- 'คพ.บันทึกขอตรวจแก้ MoU'
+    mou_revision_date DATE,                                -- 'วันที่ บันทึกขอตรวจแก้ MoU'
     
     -- ผลการพิจารณาจากศูนย์กฎหมาย (อว.)
     legal_review_result TEXT,                              -- 'อว.ผลพิจารณาจากศูนย์กฎหมาย'
     legal_review_date DATE,                                -- 'วันที่ อว.ผลพิจารณาจากศูนย์กฎหมาย'
     
     -- บันทึกส่งอนุมัติก่อนมอบอำนาจ (คพ.)
-    pre_auth_approval_doc TEXT,                            -- 'คพ.บันทึกส่งอนุมัติก่อนมอบอำนาจ'
-    pre_auth_approval_date DATE,                           -- 'วันที่ บันทึกส่งอนุมัติก่อนมอบอำนาจ'
+    pre_auth_request_doc TEXT,                             -- 'คพ.บันทึกส่งอนุมัติก่อนมอบอำนาจ'
+    pre_auth_request_date DATE,                            -- 'วันที่ บันทึกส่งอนุมัติก่อนมอบอำนาจ'
     
     -- อนุมัติก่อนมอบอำนาจ (อว.)
-    pre_auth_status TEXT,                                  -- 'อว.อนุมัติก่อนมอบอำนาจ'
-    pre_auth_status_date DATE,                             -- 'วันที่ อว.อนุมัติก่อนมอบอำนาจ'
+    pre_auth_approval_doc TEXT,                            -- 'อว.อนุมัติก่อนมอบอำนาจ'
+    pre_auth_approval_date DATE,                           -- 'วันที่ อว.อนุมัติก่อนมอบอำนาจ'
     
     -- ขอมอบอำนาจ (คพ.)
-    power_of_attorney_doc TEXT,                            -- 'คพ.ขอมอบอำนาจ' (ปรับ doc_no -> doc ให้ตรงกัน)
+    power_of_attorney_doc TEXT,                            -- 'คพ.ขอมอบอำนาจ'
     power_of_attorney_date DATE,                           -- 'วันที่ บันทึกขอมอบอำนาจ'
+
+    note TEXT,                                             -- 'หมายเหตุ'
 
     ----
     CONSTRAINT uq_mous_company_id UNIQUE (company_id),
@@ -187,18 +189,6 @@ CREATE TABLE IF NOT EXISTS notes (
 CREATE INDEX IF NOT EXISTS idx_notes_company_id ON notes(company_id); --   LEFT JOIN companies c ON c.id = n.company_id
 CREATE INDEX IF NOT EXISTS idx_notes_employee_id ON notes(employee_id) WHERE employee_id IS NOT NULL; --   LEFT JOIN employees ON p.id = n.person_id
 CREATE INDEX IF NOT EXISTS idx_notes_listing ON notes (academic_year DESC NULLS LAST, semester DESC NULLS LAST, updated_at DESC);
-
-
-
-CREATE TABLE IF NOT EXISTS chat_histories (
-    id BIGSERIAL PRIMARY KEY,
-    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    role TEXT NOT NULL DEFAULT 'user',
-    message TEXT NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CONSTRAINT ck_chat_histories_role CHECK (role IN ('user', 'ai'))
-);
-CREATE INDEX IF NOT EXISTS idx_chat_histories_user_created ON chat_histories (user_id, created_at DESC);
 
 
 CREATE TABLE IF NOT EXISTS token_logs (
@@ -256,36 +246,6 @@ CREATE INDEX IF NOT EXISTS idx_update_logs_user_id ON update_logs (user_id);
 --     ON line_messages (group_id, created_at) WHERE is_read = false;
 
 
--- ==========================================================================
--- คิวงานเขียนกราฟ (ดูหัวไฟล์ migrations/outbox.sql และ services/outbox.py)
---
--- postgres คือแหล่งความจริง การเขียน Neo4j ทุกครั้งจึงถูกจองไว้ที่นี่ใน
--- transaction เดียวกับข้อมูลจริง ถ้า process ตายก่อนเขียนกราฟสำเร็จ
--- แถวในนี้ยังอยู่ และ replay จะทำต่อให้เอง
--- ==========================================================================
-
-CREATE TABLE IF NOT EXISTS graph_outbox (
-    id BIGSERIAL PRIMARY KEY,
-    entity TEXT NOT NULL,
-    entity_id BIGINT NOT NULL,
-    op TEXT NOT NULL,
-    payload JSONB NULL,
-    status TEXT NOT NULL DEFAULT 'pending',
-    tries INT NOT NULL DEFAULT 0,
-    last_error TEXT NULL,
-    next_try_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
--- services/outbox.py::replay_pending
-CREATE INDEX IF NOT EXISTS idx_graph_outbox_pending ON graph_outbox (next_try_at, id) WHERE status = 'pending';
--- services/outbox.py::flush
-CREATE INDEX IF NOT EXISTS idx_graph_outbox_entity ON graph_outbox (entity, entity_id, id) WHERE status = 'pending';
-
-
-
-
 -- ร่างผลสรุปจากกลุ่มไลน์ที่ยังไม่ได้ผูกบริษัท (ดูหัวไฟล์ migrations/line_summary_drafts.sql)
 CREATE TABLE IF NOT EXISTS line_summary_drafts (
     id BIGSERIAL PRIMARY KEY,
@@ -308,34 +268,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_line_summary_drafts_pending
 CREATE INDEX IF NOT EXISTS idx_line_summary_drafts_status
     ON line_summary_drafts (status, created_at DESC);
 
-CREATE TABLE IF NOT EXISTS graph_outbox (
-    id BIGSERIAL PRIMARY KEY,
-    -- 'employee' | 'company' | 'note' - ดูค่าคงที่ใน services/outbox.py
-    entity TEXT NOT NULL,
-    entity_id BIGINT NOT NULL,
-    -- 'upsert' | 'delete'
-    op TEXT NOT NULL,
-    -- สิ่งที่ query ฝั่งกราฟต้องใช้ (delete ไม่ต้องมี จึง NULL ได้)
-    payload JSONB NULL,
-    -- 'pending' | 'done' - งานที่ยังไม่สำเร็จคงเป็น pending เสมอ แล้วถอยเวลา
-    -- ด้วย next_try_at ไม่มีสถานะ 'failed' ถาวร เพราะงานที่ยอมแพ้เงียบ ๆ
-    -- คือความไม่ตรงกันที่ไม่มีใครรู้ ซึ่งเป็นปัญหาที่ตารางนี้มีไว้แก้
-    status TEXT NOT NULL DEFAULT 'pending',
-    tries INT NOT NULL DEFAULT 0,
-    last_error TEXT NULL,
-    next_try_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
--- services/outbox.py::replay_pending
---   WHERE status = 'pending' AND next_try_at <= now() ORDER BY id
-CREATE INDEX IF NOT EXISTS idx_graph_outbox_pending
-    ON graph_outbox (next_try_at, id) WHERE status = 'pending';
-
--- services/outbox.py::flush - งานที่ค้างของ entity เดียว เรียงตาม id
-CREATE INDEX IF NOT EXISTS idx_graph_outbox_entity
-    ON graph_outbox (entity, entity_id, id) WHERE status = 'pending';
 
 CREATE TABLE IF NOT EXISTS line_group_reads (
     group_id text PRIMARY KEY,
