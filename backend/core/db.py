@@ -1,109 +1,13 @@
 import logging
-import ssl
 import threading
 from contextlib import contextmanager
 
-import certifi
 import psycopg2
+import psycopg2.extensions
 import psycopg2.pool
-from neo4j import GraphDatabase
 
 from core import config
-from core.exceptions import AppException, DatabaseError, NotFoundError, BadRequestError
-
-
-def _tls(uri):
-    if not uri:
-        return uri, {}
-
-    scheme, _, rest = uri.partition("://")
-    if not scheme.endswith("+s"):
-        return uri, {}
-
-    return (
-        f"{scheme[:-2]}://{rest}",
-        {"ssl_context": ssl.create_default_context(cafile=certifi.where())},
-    )
-
-
-class Neo4jConnection:
-
-    def __init__(self):
-        self._driver = None
-        self._lock = threading.Lock()
-
-    @property
-    def db_name(self):
-        return config.NEO4J_DATABASE
-
-    @property
-    def driver(self):
-        if self._driver is None:
-            with self._lock:
-                if self._driver is None:
-                    self._driver = self._connect()
-        return self._driver
-
-    def _connect(self):
-        if not config.NEO4J_URI:
-            raise DatabaseError(message=f"ยังไม่ได้ตั้งค่า NEO4J_URI ใน {config.ENV_PATH}")
-
-        uri, tls = _tls(config.NEO4J_URI)
-        try:
-            return GraphDatabase.driver(
-                uri,
-                auth=(config.NEO4J_USERNAME, config.NEO4J_PASSWORD),
-                **tls,
-                max_connection_pool_size=50,
-                connection_timeout=10.0,
-                max_connection_lifetime=300.0,
-                liveness_check_timeout=30.0,
-                keep_alive=True,
-            )
-        except Exception as e:
-            raise DatabaseError(message="เชื่อมต่อฐานข้อมูลกราฟไม่ได้") from e
-
-    def check(self) -> None:
-        """ยิงเช็คว่าต่อได้จริง ใช้ตอน startup เพื่อรู้เร็วกว่ารอ request แรก"""
-        self.driver.verify_connectivity()
-
-    def ping(self) -> bool:
-        """ยิง query จริงหนึ่งครั้ง - ใช้เป็น keepalive ของ Neo4j Aura
-
-        ต่างจาก check() ตรงที่ตัวนั้นแค่จับมือกับ server (verify_connectivity)
-        ซึ่ง Aura ไม่นับเป็น "การใช้งาน" instance ที่ไม่มี query เลยติดกัน
-        3 วันจะถูกพักเอง แล้วต้องเข้าไปกดปลุกใน console ถึงจะกลับมา - RETURN 1
-        หนึ่งครั้งก็พอให้ตัวนับนั้นเริ่มใหม่ ดู app.py::graph_keepalive_api
-        """
-        with self.get_session() as session:
-            record = session.run("RETURN 1 AS ok;").single()
-            return bool(record and record["ok"] == 1)
-
-    def close(self):
-        if self._driver is not None:
-            self._driver.close()
-            self._driver = None
-
-    @contextmanager
-    def get_session(self):
-        session = self.driver.session(database=self.db_name)
-        tx = session.begin_transaction()
-        try:
-            yield tx
-            tx.commit()
-
-        except (NotFoundError, BadRequestError, DatabaseError):
-            tx.rollback()
-            raise
-
-        except Exception as e:
-            tx.rollback()
-            raise DatabaseError(message="เกิดข้อผิดพลาดไม่ทราบสาเหตุ") from e
-        finally:
-            session.close()
-
-
-graph_db = Neo4jConnection()
+from core.exceptions import AppException, DatabaseError
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -150,6 +54,24 @@ _KEEPALIVE = {
 _CHECKOUT_ATTEMPTS = 4
 
 
+def _ai_reader_dsn() -> str | None:
+    """DSN ของ role อ่านอย่างเดียว ai_reader (AI agent)
+
+    ตั้ง AI_READER_DATABASE_URL ไว้ใช้ค่านั้นตรง ๆ ไม่งั้นยืม host/port/database
+    จาก NEXTLINK_DATABASE_URL แล้วเปลี่ยน user/password เป็นของ ai_reader
+    """
+    if config.AI_READER_DATABASE_URL:
+        return config.AI_READER_DATABASE_URL
+    if not (config.NEXTLINK_DATABASE_URL and config.AI_READER_PASSWORD):
+        return None
+    return psycopg2.extensions.make_dsn(
+        config.NEXTLINK_DATABASE_URL,
+        user="ai_reader",
+        password=config.AI_READER_PASSWORD,
+        application_name="nextlink-ai-agent",
+    )
+
+
 def _safe_rollback(conn) -> None:
     """rollback ที่ไม่มีวันโยน - ใช้ในทางออก error เท่านั้น
 
@@ -165,13 +87,14 @@ def _safe_rollback(conn) -> None:
 
 class PostgresPool:
 
-    def __init__(self, db_type: str = "nextlink"):
+    def __init__(self, db_type: str = "nextlink", max_conn: int | None = None):
         self.db_type = db_type
+        self._max_conn = max(1, max_conn or config.PG_POOL_MAX)
         self._pool = None
         self._lock = threading.Lock()
         # psycopg2's pool fails immediately at capacity. Bound both active
         # connections and the wait instead of rejecting a short read burst.
-        self._slots = threading.BoundedSemaphore(config.PG_POOL_MAX)
+        self._slots = threading.BoundedSemaphore(self._max_conn)
 
     @property
     def pool(self):
@@ -186,6 +109,8 @@ class PostgresPool:
             return config.LINE_DATABASE_URL
         elif self.db_type == "nextlink":
             return config.NEXTLINK_DATABASE_URL
+        elif self.db_type == "ai_reader":
+            return _ai_reader_dsn()
         else:
             raise DatabaseError(message=f"ไม่พบประเภทฐานข้อมูล: {self.db_type}")
 
@@ -200,8 +125,8 @@ class PostgresPool:
             # kwargs ที่เกินจาก minconn/maxconn ถูกส่งต่อให้ psycopg2.connect()
             # ตรง ๆ - ดู _KEEPALIVE ข้างบน
             return psycopg2.pool.ThreadedConnectionPool(
-                minconn=config.PG_POOL_MIN,
-                maxconn=config.PG_POOL_MAX,
+                minconn=min(config.PG_POOL_MIN, self._max_conn),
+                maxconn=self._max_conn,
                 dsn=dsn,
                 **_KEEPALIVE,
             )
@@ -315,3 +240,5 @@ class PostgresPool:
 
 line_db = PostgresPool("line")
 nl_db = PostgresPool("nextlink")
+#: อ่านอย่างเดียว เห็นเฉพาะ view ใน schema ai - ใช้ผ่าน ai/services/readonly_db.py เท่านั้น
+ai_db = PostgresPool("ai_reader", max_conn=config.AI_POOL_MAX)

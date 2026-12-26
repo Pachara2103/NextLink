@@ -1,13 +1,9 @@
 """นำเข้าข้อมูล MoU จากไฟล์ .xlsx -> companies + mous + employees
 
 หนึ่งแถวในไฟล์ = หนึ่ง transaction
-    companies (sync_create_company) -> mous (create_mou_pg) -> employees (sync_create_employee)
+    companies (create_company_tx) -> mous (create_mou_tx) -> employees (create_employee_tx)
 พังตรงไหนก็ rollback ทั้งแถว แล้วจด `No` ของแถวนั้นไว้แจ้ง user แล้วไปทำแถวถัดไป
 แถวจะถูก commit ก็ต่อเมื่อเขียนครบทั้ง 3 ตารางแล้วเท่านั้น
-
-companies / employees ผ่าน sync_* จึงจองงานเขียนกราฟลง outbox ใน transaction
-เดียวกัน ส่วน mous เขียนแค่ postgres - งานเขียนกราฟถูกยิงทีหลังใน
-`flush_imported()` (เรียกเป็น background task หลังตอบ request แล้ว)
 """
 
 import io
@@ -27,9 +23,9 @@ from schemas.company import CompanyName
 from schemas.employee import EmployeeBase
 from schemas.enums import ContactStatus, DocumentStatus, RelevantType
 from schemas.mou import ImportResult, ImportRowError, MouBase
-from services import outbox
-from services.company import create_mou_pg, sync_create_company
-from services.employee import sync_create_employee
+from services.company import create_company_tx
+from services.mou import create_mou_tx
+from services.employee import create_employee_tx
 
 logger = logging.getLogger(__name__)
 
@@ -46,23 +42,25 @@ COL_DOC_STATUS = "สถานะเอกสาร"
 COL_EDITED = "แก้ไข"
 COL_AUTH_STATUS = "สถานะมอบอำนาจ"
 COL_COORDINATOR = "ชื่อผู้ประสานงาน"
+#: ไม่บังคับ - ไฟล์ที่ไม่มีคอลัมน์นี้ก็นำเข้าได้ (note เป็น null)
+COL_NOTE = "หมายเหตุ"
 
 #: คอลัมน์ข้อความ -> ฟิลด์ของ mous
 TEXT_COLUMNS = {
     "อว. (Template MoU)": "mou_template",
-    "คพ.บันทึกขอตรวจแก้ MoU": "company_revision_doc",
+    "คพ.บันทึกขอตรวจแก้ MoU": "mou_revision_doc",
     "อว.ผลพิจารณาจากศูนย์กฎหมาย": "legal_review_result",
-    "คพ.บันทึกส่งอนุมัติก่อนมอบอำนาจ": "pre_auth_approval_doc",
-    "อว.อนุมัติก่อนมอบอำนาจ": "pre_auth_status",
+    "คพ.บันทึกส่งอนุมัติก่อนมอบอำนาจ": "pre_auth_request_doc",
+    "อว.อนุมัติก่อนมอบอำนาจ": "pre_auth_approval_doc",
     "คพ.ขอมอบอำนาจ": "power_of_attorney_doc",
 }
 
 #: คอลัมน์วันที่ -> ฟิลด์ของ mous
 DATE_COLUMNS = {
-    "วันที่ บันทึกขอตรวจแก้ MoU": "company_revision_date",
+    "วันที่ บันทึกขอตรวจแก้ MoU": "mou_revision_date",
     "วันที่ อว.ผลพิจารณาจากศูนย์กฎหมาย": "legal_review_date",
-    "วันที่ บันทึกส่งอนุมัติก่อนมอบอำนาจ": "pre_auth_approval_date",
-    "วันที่ อว.อนุมัติก่อนมอบอำนาจ": "pre_auth_status_date",
+    "วันที่ บันทึกส่งอนุมัติก่อนมอบอำนาจ": "pre_auth_request_date",
+    "วันที่ อว.อนุมัติก่อนมอบอำนาจ": "pre_auth_approval_date",
     "วันที่ บันทึกขอมอบอำนาจ": "power_of_attorney_date",
 }
 
@@ -356,6 +354,7 @@ def parse_row(cells: dict[str, Any], excel_row: int) -> ParsedRow:
         mou[key] = _text(cells.get(column))
     for column, key in DATE_COLUMNS.items():
         mou[key] = parse_thai_date(cells.get(column), column)
+    mou["note"] = _text(cells.get(COL_NOTE))
 
     return ParsedRow(
         no=_row_no(cells, excel_row),
@@ -398,23 +397,16 @@ def read_rows(content: bytes):
 # เขียนฐานข้อมูล
 # --------------------------------------------------------------------------- #
 
-@dataclass
-class ImportedRow:
-    """id ที่ commit แล้ว - ใช้ยิงงาน outbox ไปกราฟทีหลัง"""
-    company_id: int
-    employee_ids: list[int]
-
-
-def _write_row(row: ParsedRow, user_id: int, conn: Any) -> ImportedRow:
-    company_id = sync_create_company(row.company, group_id=None, conn=conn)
+def _write_row(row: ParsedRow, user_id: int, conn: Any) -> None:
+    company_id = create_company_tx(conn, row.company, group_id=None)
     if not company_id:
         raise RowError("ไม่สามารถสร้างบริษัทได้")
 
-    create_mou_pg(MouBase(company_id=company_id, **row.mou), conn=conn)
+    create_mou_tx(conn, MouBase(company_id=company_id, **row.mou))
 
-    employee_ids = []
     for person in row.people:
-        employee = sync_create_employee(
+        create_employee_tx(
+            conn,
             EmployeeBase(
                 **person,
                 status=ContactStatus.ACTIVE,
@@ -422,11 +414,7 @@ def _write_row(row: ParsedRow, user_id: int, conn: Any) -> ImportedRow:
                 company_id=company_id,
             ),
             user_id=user_id,
-            conn=conn,
         )
-        employee_ids.append(employee.id)
-
-    return ImportedRow(company_id=company_id, employee_ids=employee_ids)
 
 
 def _error_message(error: Exception) -> str:
@@ -447,8 +435,8 @@ def _rollback(conn: Any) -> None:
         pass
 
 
-def import_mou_xlsx(content: bytes, user_id: int) -> tuple[ImportResult, list[ImportedRow]]:
-    """นำเข้าทั้งไฟล์ - คืนผลสรุป + รายการ id ที่ต้องยิงงานกราฟต่อ"""
+def import_mou_xlsx(content: bytes, user_id: int) -> ImportResult:
+    """นำเข้าทั้งไฟล์ - คืนผลสรุป"""
     if not user_id:
         raise BadRequestError()
     if not content:
@@ -457,7 +445,6 @@ def import_mou_xlsx(content: bytes, user_id: int) -> tuple[ImportResult, list[Im
         raise BadRequestError(message="ไฟล์ใหญ่เกิน 10MB")
 
     result = ImportResult()
-    imported: list[ImportedRow] = []
 
     rows = list(read_rows(content))  # อ่านให้จบก่อน: หัวคอลัมน์ผิดต้องพังก่อนแตะฐานข้อมูล
     result.total = len(rows)
@@ -467,9 +454,8 @@ def import_mou_xlsx(content: bytes, user_id: int) -> tuple[ImportResult, list[Im
             no = _row_no(cells, excel_row)
             try:
                 parsed = parse_row(cells, excel_row)
-                written = _write_row(parsed, user_id=user_id, conn=conn)
+                _write_row(parsed, user_id=user_id, conn=conn)
                 conn.commit()  # ครบทั้ง companies + mous + employees แล้วเท่านั้น
-                imported.append(written)
                 result.success += 1
             except Exception as error:  # noqa: BLE001 - แถวเดียวพังต้องไม่ล้มทั้งไฟล์
                 _rollback(conn)
@@ -481,18 +467,5 @@ def import_mou_xlsx(content: bytes, user_id: int) -> tuple[ImportResult, list[Im
         "import mou: ทั้งหมด %d แถว สำเร็จ %d ไม่สำเร็จ %d",
         result.total, result.success, len(result.failed),
     )
-    return result, imported
+    return result
 
-
-def flush_imported(imported: list[ImportedRow]) -> None:
-    """ยิงงานกราฟที่ import จองไว้ - บริษัทก่อน แล้วค่อยคน (MERGE คนต้อง MATCH บริษัท)
-
-    ไม่สำเร็จก็ไม่เป็นไร แถว outbox ยังค้างอยู่และ replay ตามรอบจะเก็บให้
-    """
-    for row in imported:
-        try:
-            outbox.flush(outbox.COMPANY, row.company_id)
-            for employee_id in row.employee_ids:
-                outbox.flush(outbox.EMPLOYEE, employee_id)
-        except Exception:  # noqa: BLE001
-            logger.exception("import mou: flush กราฟของบริษัท %s ไม่สำเร็จ", row.company_id)

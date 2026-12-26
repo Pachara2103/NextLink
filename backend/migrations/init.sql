@@ -122,24 +122,26 @@ CREATE TABLE IF NOT EXISTS mous (
     mou_template TEXT,                                     -- 'อว. (Template MoU)'
     
     -- บันทึกขอตรวจแก้ MoU (คพ.)
-    company_revision_doc TEXT,                             -- 'คพ.บันทึกขอตรวจแก้ MoU'
-    company_revision_date DATE,                            -- 'วันที่ บันทึกขอตรวจแก้ MoU'
+    mou_revision_doc TEXT,                                 -- 'คพ.บันทึกขอตรวจแก้ MoU'
+    mou_revision_date DATE,                                -- 'วันที่ บันทึกขอตรวจแก้ MoU'
     
     -- ผลการพิจารณาจากศูนย์กฎหมาย (อว.)
     legal_review_result TEXT,                              -- 'อว.ผลพิจารณาจากศูนย์กฎหมาย'
     legal_review_date DATE,                                -- 'วันที่ อว.ผลพิจารณาจากศูนย์กฎหมาย'
     
     -- บันทึกส่งอนุมัติก่อนมอบอำนาจ (คพ.)
-    pre_auth_approval_doc TEXT,                            -- 'คพ.บันทึกส่งอนุมัติก่อนมอบอำนาจ'
-    pre_auth_approval_date DATE,                           -- 'วันที่ บันทึกส่งอนุมัติก่อนมอบอำนาจ'
+    pre_auth_request_doc TEXT,                             -- 'คพ.บันทึกส่งอนุมัติก่อนมอบอำนาจ'
+    pre_auth_request_date DATE,                            -- 'วันที่ บันทึกส่งอนุมัติก่อนมอบอำนาจ'
     
     -- อนุมัติก่อนมอบอำนาจ (อว.)
-    pre_auth_status TEXT,                                  -- 'อว.อนุมัติก่อนมอบอำนาจ'
-    pre_auth_status_date DATE,                             -- 'วันที่ อว.อนุมัติก่อนมอบอำนาจ'
+    pre_auth_approval_doc TEXT,                            -- 'อว.อนุมัติก่อนมอบอำนาจ'
+    pre_auth_approval_date DATE,                           -- 'วันที่ อว.อนุมัติก่อนมอบอำนาจ'
     
     -- ขอมอบอำนาจ (คพ.)
-    power_of_attorney_doc TEXT,                            -- 'คพ.ขอมอบอำนาจ' (ปรับ doc_no -> doc ให้ตรงกัน)
+    power_of_attorney_doc TEXT,                            -- 'คพ.ขอมอบอำนาจ'
     power_of_attorney_date DATE,                           -- 'วันที่ บันทึกขอมอบอำนาจ'
+
+    note TEXT,                                             -- 'หมายเหตุ'
 
     ----
     CONSTRAINT uq_mous_company_id UNIQUE (company_id),

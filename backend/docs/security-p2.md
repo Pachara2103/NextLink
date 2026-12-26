@@ -73,7 +73,7 @@ TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/nextlink_securit
 ```
 
 The suite uses real PostgreSQL and the production auth router, dependencies and
-error handler. It does not start the AI application or contact LINE, Neo4j or an
+error handler. It does not start the AI application or contact LINE or an
 LLM. It checks copied-token replay across processes, per-session logout, account
 lifecycle, malformed/legacy tokens, concurrent budgets, window recovery,
 forwarded-header spoofing through the built-in launcher's actual Uvicorn

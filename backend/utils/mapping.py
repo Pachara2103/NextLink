@@ -1,5 +1,4 @@
 from pydantic import BaseModel
-from pydantic.alias_generators import to_camel
 
 def columns_of[T: BaseModel](
     model: type[T], exclude: set[str] = frozenset()
@@ -20,6 +19,3 @@ def assignments_of[T: BaseModel](
     model: type[T], exclude: set[str] = frozenset()
 ) -> str:
     return ", ".join(f"{f} = %({f})s" for f in model.model_fields if f not in exclude)
-
-def graph_assignments_of[T: BaseModel](model: type[T],prefix: str, exclude: set[str] = frozenset()) -> str:
-    return ", ".join(f"{prefix}{to_camel(f)}= ${f}" for f in model.model_fields if f not in exclude)

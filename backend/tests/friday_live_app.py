@@ -6,7 +6,7 @@ disposable local nextlink_security_test database. Bootstrap/seed explicitly with
 the migration runner before starting; this app never changes the schema.
 
 Only the unrelated LINE-group directory is an empty ancillary fixture. Health
-reports this harness' PostgreSQL connectivity, not model or Neo4j availability.
+reports this harness' PostgreSQL connectivity, not model availability.
 All company/contact/employee/note reads and Friday/auth mutations use real DB
 services. No production application lifespan or AI modules are imported.
 """

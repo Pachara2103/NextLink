@@ -1,6 +1,6 @@
 # Friday Activity ที่ใช้ PostgreSQL
 
-Friday ใช้หน้า `/dashboard/friday-activities` ของ NextLink Console และ API `/api/v1/friday-activities` บันทึกลงฐาน NextLink เดียวกับ CRM ผ่าน `nl_db` บริษัทและผู้ติดต่อใช้รหัสเดิม ไม่มีการเขียนตาราง Friday ในฐาน LINE หรือเรียก LLM/Neo4j เพื่อบันทึกกิจกรรม
+Friday ใช้หน้า `/dashboard/friday-activities` ของ NextLink Console และ API `/api/v1/friday-activities` บันทึกลงฐาน NextLink เดียวกับ CRM ผ่าน `nl_db` บริษัทและผู้ติดต่อใช้รหัสเดิม ไม่มีการเขียนตาราง Friday ในฐาน LINE หรือเรียก LLM เพื่อบันทึกกิจกรรม
 
 ## ความสามารถชุดแรก
 
@@ -60,7 +60,7 @@ OpenAPI ของ router เป็นรายละเอียด authoritativ
 
 ## บันทึกและงานติดตาม (F2A)
 
-ใช้ migration ใหม่ `20261019_001_friday_followups.sql` ต่อจาก F0/F1 โดยไม่แก้ migration ที่เคยใช้แล้ว เพิ่ม `friday_notes`, `friday_note_versions`, `friday_tasks` และ detail ของ audit เดิม ข้อมูลกับ receipt เก่าคงเดิม ไม่มีการย้าย CRM notes หรือส่งบันทึก Friday เข้า graph/AI
+ใช้ migration ใหม่ `20261019_001_friday_followups.sql` ต่อจาก F0/F1 โดยไม่แก้ migration ที่เคยใช้แล้ว เพิ่ม `friday_notes`, `friday_note_versions`, `friday_tasks` และ detail ของ audit เดิม ข้อมูลกับ receipt เก่าคงเดิม ไม่มีการย้าย CRM notes หรือส่งบันทึก Friday เข้า AI
 
 การเขียน notes/tasks ทุกครั้งส่ง `expectedRevision` ของกิจกรรมและ `idempotencyKey` ใช้ parent lock เดียวกับการแก้กิจกรรม/รอบ รวมข้อมูล เวอร์ชัน revision audit และ receipt ใน transaction เดียว key เดิมต้องเป็นคำสั่งเดิมรวม activity/item/revision; exact retry คืนคำตอบเดิม แม้มีการแก้รายการภายหลัง การใช้ key กับคำสั่งอื่นได้ 409
 
@@ -100,7 +100,7 @@ PYTHON_DOTENV_DISABLED=1 \
 python -m pytest backend/tests -q
 ```
 
-`backend/tests/friday_live_app.py` เป็น app สำหรับตรวจ browser ในเครื่องเท่านั้น มี auth/Friday/import จริงผ่าน PostgreSQL แต่ไม่โหลดโมเดลหรือ replay graph และไม่ให้ใช้ URL ฐาน production Health ของ harness ไม่ใช่ readiness ของ production API
+`backend/tests/friday_live_app.py` เป็น app สำหรับตรวจ browser ในเครื่องเท่านั้น มี auth/Friday/import จริงผ่าน PostgreSQL แต่ไม่โหลดโมเดล และไม่ให้ใช้ URL ฐาน production Health ของ harness ไม่ใช่ readiness ของ production API
 
 Backend regressions ครอบคลุม lost update, concurrent create retry, audit rollback, lifecycle/reopen, nullable metrics, identity namespaces, CRM DELETE conflict, migration checksum/upgrade/transaction และ import mapping/partial continuation/idempotence
 

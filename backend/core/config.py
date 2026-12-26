@@ -34,17 +34,18 @@ EMBEDDING_MODEL = _get("EMBEDDING_MODEL", "BAAI/bge-m3")
 NEXTLINK_DATABASE_URL = _get("NEXTLINK_DATABASE_URL")
 LINE_DATABASE_URL = _get("LINE_DATABASE_URL")
 
+# role อ่านอย่างเดียวของ AI agent (migrations/20261211_001_ai_agent.sql)
+# ตั้ง AI_READER_DATABASE_URL ถ้าต่อคนละ host กับ NEXTLINK_DATABASE_URL
+# ไม่ตั้ง = ใช้ host/port/database ของ NEXTLINK_DATABASE_URL แต่ต่อด้วย user ai_reader
+AI_READER_DATABASE_URL = _get("AI_READER_DATABASE_URL")
+AI_READER_PASSWORD = _get("AI_READER_PASSWORD")
+AI_POOL_MAX = _int("AI_POOL_MAX", 4)  # ต้องน้อยกว่า CONNECTION LIMIT ของ ai_reader (5)
+
 # maxconn ควรสัมพันธ์กับจำนวน thread ที่เข้า DB พร้อมกันได้ (FastAPI รัน
 # handler ที่เป็น def ใน threadpool 40 threads โดย default)
 PG_POOL_MIN = _int("PG_POOL_MIN", 1)
 PG_POOL_MAX = _int("PG_POOL_MAX", 10)
 PG_POOL_WAIT_SECONDS = _int("PG_POOL_WAIT_SECONDS", 5)
-
-NEO4J_URI = _get("NEO4J_URI")
-NEO4J_USERNAME = _get("NEO4J_USERNAME")
-NEO4J_PASSWORD = _get("NEO4J_PASSWORD")
-NEO4J_DATABASE = _get("NEO4J_DATABASE")
-
 
 AUTH_SECRET = _get("AUTH_SECRET")
 # นานพอสำหรับหนึ่งวันทำงาน สั้นพอที่ token ที่หลุดออกไปจะหมดอายุ
@@ -65,11 +66,6 @@ CORS_ORIGINS = [
 HOST = _get("HOST", "127.0.0.1")
 PORT = _int("PORT", 8000)
 
-# ทุกกี่วินาทีที่ worker เบื้องหลังจะไล่เก็บงานเขียนกราฟที่ค้าง
-# (services/outbox.py) งานปกติถูกยิงทันทีหลัง commit อยู่แล้ว รอบนี้มีไว้
-# เก็บงานของ process ที่ถูกฆ่ากลางคันกับตอนที่ neo4j ล่มชั่วคราว
-OUTBOX_INTERVAL_SECONDS = _int("OUTBOX_INTERVAL_SECONDS", 30)
-
 # dev: uvicorn --reload ปิด worker เก่าทิ้งทันทีที่ไฟล์เปลี่ยน request ที่
 # ค้างอยู่จึงถูกตัดกลางคำสั่ง ให้เวลามันทำงานให้จบก่อน
 GRACEFUL_SHUTDOWN_SECONDS = _int("GRACEFUL_SHUTDOWN_SECONDS", 30)
@@ -81,10 +77,8 @@ _REQUIRED = (
     # "DATABASE_PUBLIC_URL",
     "NEXTLINK_DATABASE_URL",
     "LINE_DATABASE_URL",
-    "NEO4J_URI",
-    "NEO4J_USERNAME",
-    "NEO4J_PASSWORD",
     "AUTH_SECRET",
+    "AI_READER_PASSWORD",
 )
 
 

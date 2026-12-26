@@ -1,4 +1,4 @@
-"""Transactional Friday follow-ups. No graph, messages, or automatic issues."""
+"""Transactional Friday follow-ups. No messages or automatic issues."""
 import hashlib
 import json
 

@@ -22,8 +22,7 @@
 วิทยากรมาจากอีเมลที่บริษัทส่งมา ไม่ได้มาจากการเลือกในรายชื่อที่มีอยู่ ถ้าชื่อ
 ที่กรอกยังไม่มีในบริษัทนั้น เราสร้างแถวใหม่ให้เลย (status ตาม default ของ
 schema, relevant = elective, job_title = lecturer) แทนที่จะปฏิเสธทั้งวิชา -
-ไม่อย่างนั้นคนจัดตารางต้องไปสร้างคนในอีกหน้าก่อนถึงจะเพิ่มวิชาได้ และแถวที่
-สร้างจากตรงนี้ก็เข้าคิว graph_outbox เหมือนทุกแถวที่สร้างจากหน้าอื่น
+ไม่อย่างนั้นคนจัดตารางต้องไปสร้างคนในอีกหน้าก่อนถึงจะเพิ่มวิชาได้
 """
 
 from datetime import time
@@ -57,8 +56,7 @@ from schemas.enums import (
     ElectiveSlot,
     RelevantType,
 )
-from services import outbox
-from services.employee import create_employee_pg
+from services.employee import create_employee_tx
 from utils.mapping import assignments_of, columns_of, placeholders_of, rows_to_models
 
 # --------------------------------------------------------------------------- #
@@ -423,7 +421,7 @@ def _create_employee(
         email=_clean(person.email),
         phone=_clean(person.phone),
     )
-    return create_employee_pg(payload, user_id=user_id, conn=conn)
+    return create_employee_tx(conn, payload, user_id=user_id)
 
 
 def _resolve_person(
@@ -433,13 +431,8 @@ def _resolve_person(
     user_id: Any,
     job_title: str,
     missing_message: str,
-    pending: list[Employee],
 ) -> int | None:
-    """ชื่อที่หน้าเว็บพิมพ์มา -> id ของแถวใน employees (สร้างใหม่ถ้ายังไม่มี)
-
-    `pending` รับแถวที่เพิ่งสร้างไว้ ให้ caller เอาไป enqueue เข้า graph_outbox
-    ใน transaction เดียวกับวิชา แล้วค่อย flush หลัง commit
-    """
+    """ชื่อที่หน้าเว็บพิมพ์มา -> id ของแถวใน employees (สร้างใหม่ถ้ายังไม่มี)"""
     if person is None or (person.id is None and not _clean(person.name)):
         if missing_message:
             raise BadRequestError(message=missing_message)
@@ -465,25 +458,7 @@ def _resolve_person(
         return found
 
     created = _create_employee(conn, company_id, person, user_id, job_title)
-    pending.append(created)
     return created.id
-
-
-def _enqueue_people(conn: Any, pending: list[Employee]) -> None:
-    for employee in pending:
-        outbox.enqueue(
-            conn,
-            outbox.EMPLOYEE,
-            employee.id,
-            outbox.UPSERT,
-            employee.model_dump(mode="json", by_alias=False),
-        )
-
-
-def _flush_people(pending: list[Employee]) -> None:
-    """ยิงกราฟหลัง commit เท่านั้น - งานที่ยิงไม่สำเร็จ replay_pending เก็บให้"""
-    for employee in pending:
-        outbox.flush(outbox.EMPLOYEE, employee.id)
 
 
 # --------------------------------------------------------------------------- #
@@ -609,18 +584,16 @@ def _elective_params(payload: ElectiveWrite, term_id: int, lecturer_id: int, coo
 
 
 def create_elective(payload: ElectiveWrite, user_id: Any) -> Elective:
-    pending: list[Employee] = []
-
     with nl_db.get_connection() as conn:
         term = _resolve_term(conn, payload.term_id)
 
         lecturer_id = _resolve_person(
             conn, payload.company_id, payload.lecturer, user_id, _LECTURER_TITLE,
-            "กรุณาระบุผู้สอนของวิชานี้", pending,
+            "กรุณาระบุผู้สอนของวิชานี้",
         )
         coordinator_id = _resolve_person(
             conn, payload.company_id, payload.coordinator, user_id, _COORDINATOR_TITLE,
-            "", pending,
+            "",
         )
 
         try:
@@ -644,14 +617,12 @@ def create_elective(payload: ElectiveWrite, user_id: Any) -> Elective:
                 )
 
             _write_availability(conn, new_id, payload.availability)
-            _enqueue_people(conn, pending)
         except psycopg2.IntegrityError as e:
             raise _translated(e) from e
 
         conn.commit()
         created = _elective_row(conn, new_id)
 
-    _flush_people(pending)
     return created
 
 
@@ -661,19 +632,17 @@ def update_elective(id: int, payload: ElectiveWrite, user_id: Any) -> Elective:
     PUT ไม่ใช่ PATCH โดยตั้งใจ: ฟอร์มแก้วิชาส่งทุกช่องกลับมาอยู่แล้ว ส่วนการ
     กดเปิด/ปิดทีละคาบในตารางช่วงที่สะดวกใช้ set_availability ซึ่งไม่แตะช่องอื่น
     """
-    pending: list[Employee] = []
-
     with nl_db.get_connection() as conn:
         current = _elective_row(conn, id)
         term = _resolve_term(conn, payload.term_id or current.term_id)
 
         lecturer_id = _resolve_person(
             conn, payload.company_id, payload.lecturer, user_id, _LECTURER_TITLE,
-            "กรุณาระบุผู้สอนของวิชานี้", pending,
+            "กรุณาระบุผู้สอนของวิชานี้",
         )
         coordinator_id = _resolve_person(
             conn, payload.company_id, payload.coordinator, user_id, _COORDINATOR_TITLE,
-            "", pending,
+            "",
         )
 
         try:
@@ -690,14 +659,12 @@ def update_elective(id: int, payload: ElectiveWrite, user_id: Any) -> Elective:
                     raise NotFoundError(message=f"ไม่พบวิชา id = {id}")
 
             _write_availability(conn, id, payload.availability)
-            _enqueue_people(conn, pending)
         except psycopg2.IntegrityError as e:
             raise _translated(e) from e
 
         conn.commit()
         updated = _elective_row(conn, id)
 
-    _flush_people(pending)
     return updated
 
 

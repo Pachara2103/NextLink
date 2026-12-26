@@ -10,6 +10,7 @@ import { Modal } from "@/components/ui/Modal";
 import { MAX_ALIASES, MESSAGES } from "@/lib/constants";
 import { cn, groupLabel, hasCompanyName } from "@/lib/utils";
 import { useConsole } from "@/store/console-store";
+import type { CompanyInput } from "@/types";
 
 /**
  * What this form needs off whatever opened it.
@@ -25,7 +26,11 @@ import { useConsole } from "@/store/console-store";
  * by company. See `companyService`.
  */
 export interface CompanyFormTarget {
-  groupId: string;
+  /**
+   * Null only for a caller that saves through `onSave` itself — the MOU
+   * dashboard renames companies that were imported without any LINE group.
+   */
+  groupId: string | null;
   /** Null when no company row points at this group yet — then this is a create. */
   companyId?: number | null;
   companyTh?: string | null;
@@ -35,8 +40,26 @@ export interface CompanyFormTarget {
   displayName?: string | null;
 }
 
-export function CompanyForm({ target }: { target: CompanyFormTarget }) {
-  const { saveCompany, closeCompanyForm, notify } = useConsole();
+export function CompanyForm({
+  target,
+  title: titleOverride,
+  onSave,
+  onClose,
+}: {
+  target: CompanyFormTarget;
+  /** Replaces the "แก้ไขข้อมูลกลุ่ม: …" heading — the MOU dashboard says แก้ไขชื่อบริษัท. */
+  title?: string;
+  /**
+   * Saves the names instead of the store's group-keyed `saveCompany`, and
+   * raises its own success toast. True only on success; on false the form
+   * stays open on what the user typed.
+   */
+  onSave?: (input: CompanyInput) => Promise<boolean>;
+  /** Closes the form instead of the store's `closeCompanyForm`. */
+  onClose?: () => void;
+}) {
+  const { saveCompany, closeCompanyForm: closeStoreForm, notify } = useConsole();
+  const closeCompanyForm = onClose ?? closeStoreForm;
 
   const [companyTh, setCompanyTh] = useState(target.companyTh ?? "");
   const [companyEn, setCompanyEn] = useState(target.companyEn ?? "");
@@ -93,14 +116,20 @@ export function CompanyForm({ target }: { target: CompanyFormTarget }) {
     // the failure toast lands on top of a bogus success toast.
     setSaving(true);
     try {
-      const saved = await saveCompany(target, {
+      const input: CompanyInput = {
         companyTh: th,
         companyEn: en,
         // Always sent, never omitted: the whole list is what the user sees, so
         // it is the whole list that gets stored — including an empty one, which
         // is how every alias is removed.
         aliases: aliases.map((alias) => alias.trim()),
-      });
+      };
+      if (onSave) {
+        await onSave(input);
+        return; // the caller toasts and closes on its own terms
+      }
+      if (target.groupId === null) return; // only reachable through onSave
+      const saved = await saveCompany({ groupId: target.groupId, companyId: target.companyId }, input);
       if (!saved) return; // the store already raised the error toast
       notify({
         kind: "success",
@@ -120,9 +149,11 @@ export function CompanyForm({ target }: { target: CompanyFormTarget }) {
       open
       icon="pencil"
       maxWidth="640px"
-      title={`แก้ไขข้อมูลกลุ่ม: ${title}`}
+      title={titleOverride ?? `แก้ไขข้อมูลกลุ่ม: ${title}`}
       subtitle={
-        linked
+        onSave
+          ? "ช่องที่เว้นว่างจะไม่ถูกบันทึก"
+          : linked
           ? "แก้ไขชื่อบริษัทที่ผูกกับกลุ่มนี้ — ช่องที่เว้นว่างจะไม่ถูกบันทึก"
           : "กรอกชื่อบริษัทเพื่อผูกกับกลุ่มไลน์นี้ — กรอกอย่างน้อยหนึ่งภาษา"
       }

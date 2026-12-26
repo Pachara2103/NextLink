@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useSyncExternalStore } from "react";
+import { useContext, useEffect, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 
 import { Icon } from "@/components/icons";
+import { ModalPortalContext } from "@/components/ui/Modal";
 import { cn } from "@/lib/utils";
 import { useConsole } from "@/store/console-store";
 import type { ToastItem } from "@/types";
@@ -50,6 +51,9 @@ const TONES = {
 export function ToastHost() {
   const { toasts, dismissToast } = useConsole();
   const mounted = useHydrated();
+  // Inside a native modal <dialog> (see ModalPortalContext) a second host is
+  // mounted there, because the one in <body> is under the top layer then.
+  const container = useContext(ModalPortalContext);
 
   if (!mounted || toasts.length === 0) return null;
 
@@ -62,7 +66,7 @@ export function ToastHost() {
         <ToastRow key={toast.id} toast={toast} onDismiss={dismissToast} />
       ))}
     </div>,
-    document.body,
+    container ?? document.body,
   );
 }
 

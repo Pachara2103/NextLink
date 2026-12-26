@@ -1,9 +1,11 @@
-import { getJson, postJson, postStream } from "@/lib/services/http";
+import { getJson, postStream } from "@/lib/services/http";
 import type {
   AgentEvent,
   AgentHandlers,
   AgentStep,
   ChatMessage,
+  ChatThread,
+  ChatThreadHistory,
 } from "@/types/agent";
 import type { ListResponse } from "@/types";
 
@@ -12,13 +14,14 @@ import type { ListResponse } from "@/types";
  *
  * `ask` is the one that matters: it POSTs the question and then reads the
  * response body as it arrives, so the panel can show *which* step the agent is
- * on. Every frame is one Server-Sent Event:
+ * on. Every frame is one Server-Sent Event, in this order:
  *
- *     event: step
- *     data: {"key":"search","label":"กำลังค้นหาข้อมูลผู้ติดต่อ","state":"active"}
+ *     event: thread   {"threadId":"…","title":"…"}          always first
+ *     event: step     {"key":"tool-…","label":"กำลังค้นหาบุคคล: บาส","state":"active"}
+ *     …               one per change, as the agent calls tools
+ *     event: answer   the saved ChatMessage
  *
- * `askOnce` is the same question without the progress — kept as the fallback
- * for anywhere streaming is not wanted (or is blocked by a proxy that buffers).
+ * Send `threadId` to continue a conversation; leave it out to start a new one.
  */
 
 /** Turns one raw SSE frame into an AgentEvent, or null if it is not one. */
@@ -43,11 +46,10 @@ function parseFrame(frame: string): AgentEvent | null {
   }
 
   switch (name) {
-    case "plan":
-      return {
-        type: "plan",
-        steps: (payload as { steps: AgentStep[] }).steps ?? [],
-      };
+    case "thread": {
+      const thread = payload as { threadId: string; title: string };
+      return { type: "thread", threadId: thread.threadId, title: thread.title };
+    }
     case "step":
       return { type: "step", step: payload as AgentStep };
     case "answer":
@@ -65,22 +67,33 @@ function parseFrame(frame: string): AgentEvent | null {
 }
 
 export const agentService = {
-  history: async (): Promise<ChatMessage[]> => {
-    const body = await getJson<ListResponse<ChatMessage>>(
-      "/api/v1/chat_histories",
+  /** One conversation; the latest when no id is given. */
+  history: async (threadId?: string): Promise<ChatThreadHistory> => {
+    const query = threadId ? `?threadId=${encodeURIComponent(threadId)}` : "";
+    const body = await getJson<ChatThreadHistory>(
+      `/api/v1/chat_histories${query}`,
+    );
+    return body ?? { thread: null, items: [], total: 0 };
+  },
+
+  /** Every conversation of the signed-in user, latest first. */
+  threads: async (): Promise<ChatThread[]> => {
+    const body = await getJson<ListResponse<ChatThread>>(
+      "/api/v1/chat_histories/threads",
     );
     return body?.items ?? [];
   },
-  
+
 
   ask: async (
     question: string,
+    threadId: string | null,
     handlers: AgentHandlers = {},
     signal?: AbortSignal,
   ): Promise<ChatMessage> => {
     const stream = await postStream(
       "/api/v1/agent/call/stream",
-      { question },
+      threadId ? { question, threadId } : { question },
       signal,
     );
 
@@ -92,7 +105,7 @@ export const agentService = {
     const handle = (frame: string) => {
       const event = parseFrame(frame);
       if (!event) return;
-      if (event.type === "plan") handlers.onPlan?.(event.steps);
+      if (event.type === "thread") handlers.onThread?.(event.threadId, event.title);
       else if (event.type === "step") handlers.onStep?.(event.step);
       else if (event.type === "answer") answer = event.message;
       else if (event.type === "error") throw new Error(event.message);

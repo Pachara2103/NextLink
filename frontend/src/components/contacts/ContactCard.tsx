@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { ContactForm } from "@/components/contacts/ContactForm";
 import { Icon, type IconName } from "@/components/icons";
@@ -110,24 +110,36 @@ export function ContactCard({
   const reviewed = person.status !== "pending";
   const statusKey = person.status as EmployeeStatus;
 
+  const fields: PersonCardField[] = DETAIL_FIELDS.map(({ field, icon, mono }) => {
+    const raw = person[field];
+    // relevant is a closed enum stored by value, so the card has to show
+    // its label — the raw "internship" is not what anyone calls it.
+    const shown =
+      field === "relevant" && !isBlank(raw)
+        ? RELEVANT_LABELS[raw as keyof typeof RELEVANT_LABELS]
+        : raw;
+    return {
+      key: field,
+      label: EMPLOYEE_FIELD_LABELS[field],
+      icon,
+      mono,
+      value: isBlank(shown) ? null : String(shown),
+    };
+  });
+
   return (
-    <div
-      className={cn(
-        "rounded-xl border bg-surface p-4",
-        reviewed && person.status !== "active"
-          ? "border-line-soft"
-          : "border-line",
-      )}
-    >
-      <div className="flex flex-wrap items-center gap-3.5">
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h4 className="font-display text-[15px] font-semibold text-text">
-              {primary}
-            </h4>
-            {secondary && (
-              <span className="text-[13px] text-text-3">{secondary}</span>
-            )}
+    <PersonCard
+      title={primary}
+      subtitle={secondary}
+      muted={reviewed && person.status !== "active"}
+      timeLabel={`${staff ? "แก้ไขล่าสุด" : "เข้ามาเมื่อ"} ${formatThaiDate(person.updatedAt)}`}
+      busy={saving}
+      menuLabel={`ตัวเลือกเพิ่มเติมของ ${primary}`}
+      onEdit={() => startContactEdit(person.id)}
+      onDelete={() => setConfirmingDelete(true)}
+      fields={fields}
+      badges={
+        <>
             {reviewed ? (
               <Badge tone={EMPLOYEE_STATUS_TONES[statusKey]}>
                 {EMPLOYEE_STATUS_LABELS[statusKey]}
@@ -143,104 +155,22 @@ export function ContactCard({
             {missing > 0 && !staff && (
               <Badge tone="unmatched">ขาดข้อมูล {missing} ช่อง</Badge>
             )}
-          </div>
-        </div>
-
-        {/* Every action the card has, in its corner, in the order they are
-            reached for: when the row last changed, then the buttons, then the
-            ⋮ that holds the one press nobody can take back. Both variants are
-            laid out the same way so moving between the two pages does not
-            move the controls. */}
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
-          <span className="flex items-center gap-1.5 text-[12px] tabular-nums text-text-3 mr-3">
-            <Icon name="clock" className="size-3.5" />
-            {staff ? "แก้ไขล่าสุด" : "เข้ามาเมื่อ"}{" "}
-            {formatThaiDate(person.updatedAt)}
-          </span>
-
-          {!staff && (
-            <Button
-              variant="primary"
-              icon="check"
-              size="sm"
-              loading={saving}
-              onClick={onConfirm}
-            >
-              {saving ? "กำลังบันทึก..." : "ยืนยันและบันทึก"}
-            </Button>
-          )}
-
+        </>
+      }
+      actions={
+        !staff && (
           <Button
-            icon="pencil"
+            variant="primary"
+            icon="check"
             size="sm"
-            disabled={saving}
-            onClick={() => startContactEdit(person.id)}
+            loading={saving}
+            onClick={onConfirm}
           >
-            แก้ไข
+            {saving ? "กำลังบันทึก..." : "ยืนยันและบันทึก"}
           </Button>
-
-          <ActionMenu
-            label={`ตัวเลือกเพิ่มเติมของ ${primary}`}
-            disabled={saving}
-            items={[
-              {
-                icon: "trash",
-                label: "ลบข้อมูล",
-                tone: "danger",
-                onSelect: () => setConfirmingDelete(true),
-              },
-            ]}
-          />
-        </div>
-      </div>
-
-      <dl className="mt-4 grid grid-cols-1 gap-x-4 gap-y-3.5 border-t border-line pt-4 sm:grid-cols-3 lg:grid-cols-5">
-        {DETAIL_FIELDS.map(({ field, icon, mono }) => {
-          const raw = person[field];
-          const blank = isBlank(raw);
-          // relevant is a closed enum stored by value, so the card has to show
-          // its label — the raw "internship" is not what anyone calls it.
-          const shown =
-            field === "relevant" && !blank
-              ? RELEVANT_LABELS[raw as keyof typeof RELEVANT_LABELS]
-              : raw;
-
-          return (
-            <div key={field} className="flex min-w-0 items-center gap-2">
-              {/* Down from size-7: at five columns the glyph was taking room
-                  the value needs, and a 16px icon still anchors a two-line
-                  label/value stack. */}
-              <Icon name={icon} className="size-6.5 shrink-0 text-text-4" />
-              <div className="min-w-0">
-                <dt className="font-mono text-[10px] tracking-[0.12em] text-text-3 uppercase">
-                  {EMPLOYEE_FIELD_LABELS[field]}
-                </dt>
-                {blank ? (
-                  <dd className="truncate text-[13px] text-text-4 italic">
-                    ไม่มีข้อมูล
-                  </dd>
-                ) : (
-                  <dd
-                    // A long email still truncates on a narrow window, so the
-                    // full value stays reachable on hover.
-                    title={String(shown)}
-                    className={cn(
-                      "truncate text-text",
-                      mono
-                        ? "font-mono text-[13px] tabular-nums"
-                        : "text-[13.5px]",
-                    )}
-                  >
-                    {shown}
-                  </dd>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </dl>
-
-     
+        )
+      }
+    >
       {editing && (
         <Modal
           open
@@ -277,6 +207,147 @@ export function ContactCard({
           ? "ออกจากรายชื่อบุคคลในบริษัทใช่หรือไม่? การลบไม่สามารถย้อนกลับได้"
           : "ออกจากรายการรออนุมัติใช่หรือไม่?"}
       </ConfirmModal>
+    </PersonCard>
+  );
+}
+
+/** One cell of a person card's summary grid. `value: null` reads "ไม่มีข้อมูล". */
+export interface PersonCardField {
+  key: string;
+  label: string;
+  icon: IconName;
+  value: string | null;
+  mono?: boolean;
+}
+
+/**
+ * The layout every person card shares — the employee cards above, and the
+ * company contacts on the MOU dashboard's ผู้ติดต่อ tab — so a person reads
+ * the same wherever they are listed.
+ *
+ * Every action the card has sits in its corner, in the order they are reached
+ * for: when the row last changed, then the buttons, then the ⋮ that holds the
+ * one press nobody can take back. `children` is where the card's own dialogs
+ * (edit form, delete confirmation) are mounted.
+ */
+export function PersonCard({
+  title,
+  subtitle,
+  badges,
+  muted = false,
+  timeLabel,
+  actions,
+  busy = false,
+  menuLabel,
+  onEdit,
+  onDelete,
+  fields,
+  children,
+}: {
+  title: string;
+  subtitle?: string | null;
+  badges?: ReactNode;
+  /** A person who is no longer at the company gets a softer border. */
+  muted?: boolean;
+  timeLabel: string;
+  /** Extra buttons placed before แก้ไข. */
+  actions?: ReactNode;
+  /** True while a write is in flight: แก้ไข and the ⋮ menu stop taking clicks. */
+  busy?: boolean;
+  menuLabel: string;
+  onEdit: () => void;
+  onDelete: () => void;
+  fields: PersonCardField[];
+  children?: ReactNode;
+}) {
+  return (
+    <div
+      className={cn(
+        "rounded-xl border bg-surface p-4",
+        muted ? "border-line-soft" : "border-line",
+      )}
+    >
+      <div className="flex flex-wrap items-center gap-3.5">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h4 className="font-display text-[15px] font-semibold text-text">
+              {title}
+            </h4>
+            {subtitle && (
+              <span className="text-[13px] text-text-3">{subtitle}</span>
+            )}
+            {badges}
+          </div>
+        </div>
+
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <span className="flex items-center gap-1.5 text-[12px] tabular-nums text-text-3 mr-3">
+            <Icon name="clock" className="size-3.5" />
+            {timeLabel}
+          </span>
+
+          {actions}
+
+          <Button icon="pencil" size="sm" disabled={busy} onClick={onEdit}>
+            แก้ไข
+          </Button>
+
+          <ActionMenu
+            label={menuLabel}
+            disabled={busy}
+            items={[
+              {
+                icon: "trash",
+                label: "ลบข้อมูล",
+                tone: "danger",
+                onSelect: onDelete,
+              },
+            ]}
+          />
+        </div>
+      </div>
+
+      <dl
+        className={cn(
+          "mt-4 grid grid-cols-1 gap-x-4 gap-y-3.5 border-t border-line pt-4 sm:grid-cols-3",
+          fields.length >= 5 ? "lg:grid-cols-5" : "lg:grid-cols-4",
+        )}
+      >
+        {fields.map(({ key, label, icon, value, mono }) => (
+          <div key={key} className="flex min-w-0 items-center gap-2">
+            {/* Down from size-7: at five columns the glyph was taking room
+                the value needs, and a 16px icon still anchors a two-line
+                label/value stack. */}
+            <Icon name={icon} className="size-6.5 shrink-0 text-text-4" />
+            <div className="min-w-0">
+              <dt className="font-mono text-[10px] tracking-[0.12em] text-text-3 uppercase">
+                {label}
+              </dt>
+              {value === null ? (
+                <dd className="truncate text-[13px] text-text-4 italic">
+                  ไม่มีข้อมูล
+                </dd>
+              ) : (
+                <dd
+                  // A long email still truncates on a narrow window, so the
+                  // full value stays reachable on hover.
+                  title={value}
+                  className={cn(
+                    "truncate text-text",
+                    mono
+                      ? "font-mono text-[13px] tabular-nums"
+                      : "text-[13.5px]",
+                  )}
+                >
+                  {value}
+                </dd>
+              )}
+            </div>
+          </div>
+        ))}
+      </dl>
+
+      {children}
     </div>
   );
 }
